@@ -16,6 +16,8 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/version"
 )
 
+const maxRunRetentionDays = 3650
+
 // Resource 编排系统设置业务。
 type Resource struct {
 	cfg   *config.Config
@@ -47,13 +49,30 @@ func (r *Resource) Update(ctx context.Context, request *SettingsRequest) (respon
 	if request.DefaultTimeout < 1 || request.DefaultTimeout > 120 || request.DefaultInterval < 5 {
 		return response.Response[SettingsResponse]{}, apperrors.BadRequest("默认超时或频率不合法")
 	}
-	previousZone := r.store.Snapshot().Timezone
+	current := r.store.Snapshot()
+	// 执行记录的两项是后加的：旧客户端不带这两个字段时沿用当前值。
+	if request.RunRetentionDays == 0 {
+		request.RunRetentionDays = current.RunRetentionDays
+	}
+	if request.RunRetentionDays < 1 || request.RunRetentionDays > maxRunRetentionDays {
+		return response.Response[SettingsResponse]{}, apperrors.BadRequest("执行记录保留天数需在 1 到 3650 之间")
+	}
+	request.RunExpireAction = strings.ToLower(strings.TrimSpace(request.RunExpireAction))
+	if request.RunExpireAction == "" {
+		request.RunExpireAction = current.RunExpireAction
+	}
+	if !config.ValidRunExpireAction(request.RunExpireAction) {
+		return response.Response[SettingsResponse]{}, apperrors.BadRequest("执行记录超期处理方式仅支持删除或存档")
+	}
+	previousZone := current.Timezone
 	if err := r.store.Update(map[string]string{
 		settings.KeyTimezone:            request.Timezone,
 		settings.KeyCheckRetention:      strconv.Itoa(request.CheckRetentionDays),
 		settings.KeyEventRetention:      strconv.Itoa(request.EventRetentionDays),
 		settings.KeyMetricRetention:     strconv.Itoa(request.MetricRetentionDays),
 		settings.KeyHourMetricRetention: strconv.Itoa(request.HourMetricRetentionDays),
+		settings.KeyRunRetention:        strconv.Itoa(request.RunRetentionDays),
+		settings.KeyRunExpireAction:     request.RunExpireAction,
 		settings.KeyDefaultTimeout:      strconv.Itoa(request.DefaultTimeout),
 		settings.KeyDefaultInterval:     strconv.Itoa(request.DefaultInterval),
 	}); err != nil {
@@ -141,14 +160,32 @@ func (r *Resource) view() SettingsResponse {
 		EventRetentionDays:      snap.EventRetentionDays,
 		MetricRetentionDays:     snap.MetricRetentionDays,
 		HourMetricRetentionDays: snap.HourMetricRetentionDays,
+		RunRetentionDays:        snap.RunRetentionDays,
+		RunExpireAction:         snap.RunExpireAction,
 		DefaultTimeout:          snap.DefaultTimeout,
 		DefaultInterval:         snap.DefaultInterval,
 		WorkerCount:             r.cfg.Scheduler.WorkerCount,
 		ScanInterval:            r.cfg.Scheduler.ScanInterval.String(),
 		UsingDefaultPassword:    r.store.UsingDefaultPassword(),
 		Version:                 version.Version,
-		Database:                r.cfg.Database.Path,
+		Database:                r.databaseLabel(),
 		Mail:                    toMailView(r.store.SMTP()),
+	}
+}
+
+// databaseLabel 是页面上显示的数据库：SQLite 显示文件路径，其他数据库只显示类型，不带连接串。
+func (r *Resource) databaseLabel() string {
+	switch r.cfg.Database.Driver {
+	case "", "sqlite":
+		return r.cfg.Database.Path
+	case "mysql":
+		return "MySQL"
+	case "postgres", "pgsql":
+		return "PostgreSQL"
+	case "sqlserver":
+		return "SQL Server"
+	default:
+		return r.cfg.Database.Driver
 	}
 }
 

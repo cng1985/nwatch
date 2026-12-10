@@ -251,3 +251,11 @@ type ScriptRun struct {
 }
 
 func (ScriptRun) TableName() string { return "script_runs" }
+
+// ScriptRunArchive 是移入存档表的执行记录。列与 script_runs 相同，沿用原记录的编号，另加存档时间。
+type ScriptRunArchive struct {
+	ScriptRun
+	ArchivedAt time.Time `gorm:"index" json:"archivedAt"`
+}
+
+func (ScriptRunArchive) TableName() string { return "script_runs_archive" }

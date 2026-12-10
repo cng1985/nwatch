@@ -144,7 +144,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		group.NewController(group.NewResource(group.NewRepository(db))),
 		dashboard.NewController(dashboard.NewResource(db)),
 		host.NewController(host.NewResource(collector, db)),
-		script.NewController(script.NewResource(script.NewRepository(db))),
+		script.NewController(script.NewResource(script.NewRepository(db), store)),
 		notifier.NewController(notifier.NewResource(notifier.NewRepository(db), registry)),
 		cronjob.NewController(cronjob.NewResource(cronjob.NewRepository(db), cron, store)),
 		shell.NewController(shell.NewResource(shell.NewRepository(db), shellHub), shellHub),

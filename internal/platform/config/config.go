@@ -82,6 +82,22 @@ type HistoryConfig struct {
 	EventRetentionDays      int `yaml:"event_retention_days"`
 	MetricRetentionDays     int `yaml:"metric_retention_days"`
 	HourMetricRetentionDays int `yaml:"hour_metric_retention_days"`
+	// RunRetentionDays 是定时任务和脚本执行记录的最长保留天数。
+	RunRetentionDays int `yaml:"run_retention_days"`
+	// RunExpireAction 是执行记录超期后的处理方式：delete 删除，archive 移入存档表。
+	RunExpireAction string `yaml:"run_expire_action"`
+}
+
+const (
+	RunExpireDelete  = "delete"
+	RunExpireArchive = "archive"
+
+	DefaultRunRetentionDays = 5
+)
+
+// ValidRunExpireAction 报告 action 是否是支持的超期处理方式。
+func ValidRunExpireAction(action string) bool {
+	return action == RunExpireDelete || action == RunExpireArchive
 }
 
 type SecurityConfig struct {
@@ -173,6 +189,8 @@ func Default() *Config {
 			EventRetentionDays:      365,
 			MetricRetentionDays:     90,
 			HourMetricRetentionDays: 730,
+			RunRetentionDays:        DefaultRunRetentionDays,
+			RunExpireAction:         RunExpireDelete,
 		},
 		Security: SecurityConfig{Username: "admin", JWTTTL: 24 * time.Hour},
 		Logging:  LoggingConfig{Level: "info", Format: "json"},
@@ -295,6 +313,16 @@ func (c *Config) normalizeCommon() error {
 	}
 	if c.History.HourMetricRetentionDays <= 0 {
 		c.History.HourMetricRetentionDays = 730
+	}
+	if c.History.RunRetentionDays <= 0 {
+		c.History.RunRetentionDays = DefaultRunRetentionDays
+	}
+	c.History.RunExpireAction = strings.ToLower(strings.TrimSpace(c.History.RunExpireAction))
+	if c.History.RunExpireAction == "" {
+		c.History.RunExpireAction = RunExpireDelete
+	}
+	if !ValidRunExpireAction(c.History.RunExpireAction) {
+		return fmt.Errorf("history.run_expire_action 仅支持 delete、archive")
 	}
 	if c.Security.Username == "" {
 		c.Security.Username = "admin"

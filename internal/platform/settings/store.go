@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cng1985/nwatch/internal/platform/config"
+	"github.com/cng1985/nwatch/internal/platform/retention"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -17,6 +18,8 @@ const (
 	KeyEventRetention      = "event_retention_days"
 	KeyMetricRetention     = "metric_retention_days"
 	KeyHourMetricRetention = "hour_metric_retention_days"
+	KeyRunRetention        = "run_retention_days"
+	KeyRunExpireAction     = "run_expire_action"
 	KeyDefaultTimeout      = "default_timeout"
 	KeyDefaultInterval     = "default_interval"
 	KeyPasswordHash        = "password_hash"
@@ -51,6 +54,8 @@ type Store struct {
 	EventRetentionDays      int
 	MetricRetentionDays     int
 	HourMetricRetentionDays int
+	RunRetentionDays        int
+	RunExpireAction         string
 	DefaultTimeout          int
 	DefaultInterval         int
 	PasswordHash            string
@@ -81,6 +86,14 @@ func (s *Store) load() error {
 	s.EventRetentionDays = pickInt(values[KeyEventRetention], s.cfg.History.EventRetentionDays)
 	s.MetricRetentionDays = pickInt(values[KeyMetricRetention], s.cfg.History.MetricRetentionDays)
 	s.HourMetricRetentionDays = pickInt(values[KeyHourMetricRetention], s.cfg.History.HourMetricRetentionDays)
+	s.RunRetentionDays = pickInt(values[KeyRunRetention], s.cfg.History.RunRetentionDays)
+	if s.RunRetentionDays < 1 {
+		s.RunRetentionDays = config.DefaultRunRetentionDays
+	}
+	s.RunExpireAction = pick(values[KeyRunExpireAction], s.cfg.History.RunExpireAction)
+	if !config.ValidRunExpireAction(s.RunExpireAction) {
+		s.RunExpireAction = config.RunExpireDelete
+	}
 	s.DefaultTimeout = pickInt(values[KeyDefaultTimeout], int(s.cfg.Monitor.DefaultTimeout.Seconds()))
 	s.DefaultInterval = pickInt(values[KeyDefaultInterval], int(s.cfg.Monitor.DefaultInterval.Seconds()))
 	s.PasswordHash = values[KeyPasswordHash]
@@ -116,6 +129,8 @@ type Snapshot struct {
 	EventRetentionDays      int
 	MetricRetentionDays     int
 	HourMetricRetentionDays int
+	RunRetentionDays        int
+	RunExpireAction         string
 	DefaultTimeout          int
 	DefaultInterval         int
 	PasswordHash            string
@@ -130,9 +145,22 @@ func (s *Store) Snapshot() Snapshot {
 		EventRetentionDays:      s.EventRetentionDays,
 		MetricRetentionDays:     s.MetricRetentionDays,
 		HourMetricRetentionDays: s.HourMetricRetentionDays,
+		RunRetentionDays:        s.RunRetentionDays,
+		RunExpireAction:         s.RunExpireAction,
 		DefaultTimeout:          s.DefaultTimeout,
 		DefaultInterval:         s.DefaultInterval,
 		PasswordHash:            s.PasswordHash,
+	}
+}
+
+// RunRetention 返回定时任务和脚本执行记录当前的保留策略。
+func (s *Store) RunRetention() retention.Policy {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return retention.Policy{
+		Days:    s.RunRetentionDays,
+		Archive: s.RunExpireAction == config.RunExpireArchive,
+		MaxRows: retention.DefaultMaxRows,
 	}
 }
 

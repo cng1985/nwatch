@@ -140,3 +140,44 @@ func TestNormalizeValidatesDriver(t *testing.T) {
 		t.Fatalf("network pool default %d", cfg.Database.MaxOpenConns)
 	}
 }
+
+func TestRunRetentionConfig(t *testing.T) {
+	load := func(t *testing.T, yaml string) (*Config, error) {
+		t.Helper()
+		dir := t.TempDir()
+		writeConfig(t, dir, "application.yaml", yaml)
+		paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: dir, Profile: ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Load(paths)
+	}
+
+	cfg, err := load(t, "server:\n  port: 8080\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.History.RunRetentionDays != 5 || cfg.History.RunExpireAction != RunExpireDelete {
+		t.Fatalf("defaults %+v", cfg.History)
+	}
+
+	cfg, err = load(t, "history:\n  run_retention_days: 30\n  run_expire_action: Archive\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.History.RunRetentionDays != 30 || cfg.History.RunExpireAction != RunExpireArchive {
+		t.Fatalf("configured %+v", cfg.History)
+	}
+
+	cfg, err = load(t, "history:\n  run_retention_days: 0\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.History.RunRetentionDays != 5 {
+		t.Fatalf("zero days should fall back to the default, got %d", cfg.History.RunRetentionDays)
+	}
+
+	if _, err := load(t, "history:\n  run_expire_action: move\n"); err == nil {
+		t.Fatal("unknown run_expire_action should fail")
+	}
+}

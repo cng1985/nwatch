@@ -102,3 +102,11 @@ type CronRun struct {
 }
 
 func (CronRun) TableName() string { return "cron_runs" }
+
+// CronRunArchive 是移入存档表的执行记录。列与 cron_runs 相同，沿用原记录的编号，另加存档时间。
+type CronRunArchive struct {
+	CronRun
+	ArchivedAt time.Time `gorm:"index" json:"archivedAt"`
+}
+
+func (CronRunArchive) TableName() string { return "cron_runs_archive" }

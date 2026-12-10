@@ -23,6 +23,7 @@ func Models() []any {
 		&shared.MonitorMetric{},
 		&shared.AlertEvent{},
 		&shared.ScriptRun{},
+		&shared.ScriptRunArchive{},
 		&host.HostSample{},
 		// 通知分组
 		&notifier.Notifier{},
@@ -30,6 +31,7 @@ func Models() []any {
 		// 任务分组
 		&cronjob.CronJob{},
 		&cronjob.CronRun{},
+		&cronjob.CronRunArchive{},
 		// 运维分组
 		&shell.ShellCommand{},
 		// 系统管理
