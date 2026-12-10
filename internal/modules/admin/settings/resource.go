@@ -168,24 +168,8 @@ func (r *Resource) view() SettingsResponse {
 		ScanInterval:            r.cfg.Scheduler.ScanInterval.String(),
 		UsingDefaultPassword:    r.store.UsingDefaultPassword(),
 		Version:                 version.Version,
-		Database:                r.databaseLabel(),
+		Database:                r.cfg.Database.Label(),
 		Mail:                    toMailView(r.store.SMTP()),
-	}
-}
-
-// databaseLabel 是页面上显示的数据库：SQLite 显示文件路径，其他数据库只显示类型，不带连接串。
-func (r *Resource) databaseLabel() string {
-	switch r.cfg.Database.Driver {
-	case "", "sqlite":
-		return r.cfg.Database.Path
-	case "mysql":
-		return "MySQL"
-	case "postgres", "pgsql":
-		return "PostgreSQL"
-	case "sqlserver":
-		return "SQL Server"
-	default:
-		return r.cfg.Database.Driver
 	}
 }
 

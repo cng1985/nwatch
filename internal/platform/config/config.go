@@ -59,6 +59,22 @@ type DatabaseConfig struct {
 	SQLite          SQLiteConfig  `yaml:"sqlite"`
 }
 
+// Label 是日志和页面上显示的数据库：SQLite 显示文件路径，其他数据库只显示类型，不带连接串。
+func (d DatabaseConfig) Label() string {
+	switch d.Driver {
+	case "", "sqlite":
+		return d.Path
+	case "mysql":
+		return "MySQL"
+	case "postgres", "pgsql":
+		return "PostgreSQL"
+	case "sqlserver":
+		return "SQL Server"
+	default:
+		return d.Driver
+	}
+}
+
 // SQLiteConfig 逐连接落实外键、忙等待与日志模式。
 type SQLiteConfig struct {
 	ForeignKeys bool          `yaml:"foreign_keys"`
