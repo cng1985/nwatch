@@ -27,7 +27,7 @@
       </section>
       <aside class="card preview">
         <h2>说明</h2>
-        <p class="demo-note" style="line-height:1.7">命令通过 sh -c 执行，身份与 NMonitor 进程相同。超时后会结束脚本及其子进程。输出最多保留 16KB。执行记录保留 30 天。</p>
+        <p class="demo-note" style="line-height:1.7">命令通过 sh -c 执行，身份与 NMonitor 进程相同。超时后会结束脚本及其子进程。输出最多保留 16KB。执行记录默认保留 5 天，可在系统配置里调整。</p>
       </aside>
     </div>
     <div class="card table-wrap">

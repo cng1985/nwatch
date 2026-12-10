@@ -12,6 +12,14 @@
           <label class="field"><span>事件保留（天）</span><input v-model.number="form.eventRetentionDays" class="text" type="number" /></label>
           <label class="field"><span>分钟统计保留（天）</span><input v-model.number="form.metricRetentionDays" class="text" type="number" /></label>
           <label class="field"><span>小时统计保留（天）</span><input v-model.number="form.hourMetricRetentionDays" class="text" type="number" /></label>
+          <label class="field"><span>执行记录保留（天）</span><input v-model.number="form.runRetentionDays" class="text" type="number" min="1" max="3650" /></label>
+          <label class="field"><span>执行记录超期后</span>
+            <select v-model="form.runExpireAction" class="select" style="width:100%">
+              <option value="delete">删除</option>
+              <option value="archive">移入存档表</option>
+            </select>
+          </label>
+          <p class="demo-note" style="line-height:1.7">执行记录包括定时任务和脚本的每次执行。选择「移入存档表」后，超期记录保存到 cron_runs_archive 和 script_runs_archive，页面上不再显示，存档表不会自动清理。每张表最多保留 5000 条，超出的最旧记录按同样方式处理。</p>
           <p class="demo-note">工作线程 {{ form.workerCount || 20 }} · 版本 {{ form.version || '1.0.0' }} · {{ form.database }}</p>
           <p v-if="error" class="error">{{ error }}</p>
           <button v-if="writable" class="btn primary" style="width:120px">保存配置</button>
@@ -36,6 +44,7 @@
             <input ref="fileRef" hidden type="file" accept="application/json" @change="importConfig" />
           </div>
           <p v-else class="demo-note">当前角色不能备份或导入配置。</p>
+          <p v-if="backupError" class="error">{{ backupError }}</p>
         </div>
       </div>
     </div>
@@ -72,12 +81,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api, download } from '../api'
 import { isDemo } from '../format'
 import { can } from '../session'
-const form = reactive({ timezone: 'Asia/Shanghai', defaultInterval: 60, defaultTimeout: 5, checkRetentionDays: 7, eventRetentionDays: 365, metricRetentionDays: 90, hourMetricRetentionDays: 730, workerCount: 20, version: '1.0.0' })
+const form = reactive({ timezone: 'Asia/Shanghai', defaultInterval: 60, defaultTimeout: 5, checkRetentionDays: 7, eventRetentionDays: 365, metricRetentionDays: 90, hourMetricRetentionDays: 730, runRetentionDays: 5, runExpireAction: 'delete', workerCount: 20, version: '1.0.0' })
 const mail = reactive({ enabled: false, host: '', port: 587, username: '', password: '', passwordSet: false, from: '', to: '', encryption: 'starttls' })
 const password = reactive({ oldPassword: '', newPassword: '' })
 const error = ref('')
 const mailError = ref('')
 const mailMessage = ref('')
+const backupError = ref('')
 const fileRef = ref()
 const writable = computed(() => can('settings.write'))
 function applyMail(src, keepPassword = false) {
@@ -126,7 +136,13 @@ async function changePassword() {
   if (isDemo()) return
   try { await api('/api/account/password', { method: 'PUT', body: password }); password.oldPassword = ''; password.newPassword = '' } catch (err) { error.value = err.message }
 }
-async function backup() { if (writable.value && !isDemo()) await download('/api/backup', 'nmonitor-backup.db') }
+async function backup() {
+  if (!writable.value || isDemo()) return
+  try {
+    await download('/api/backup', 'nmonitor-backup.db')
+    backupError.value = ''
+  } catch (err) { backupError.value = err.message }
+}
 async function exportConfig(includeSecrets) {
   if (!writable.value || isDemo()) return
   const data = await api('/api/export?includeSecrets=' + includeSecrets)
