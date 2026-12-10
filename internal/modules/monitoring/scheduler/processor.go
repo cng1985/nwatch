@@ -189,7 +189,7 @@ func (p *Processor) Process(ctx context.Context, id uint, reschedule bool) (*Out
 		return nil, err
 	}
 	if m.Type == shared.TypeScript {
-		checker.PruneScriptRuns(p.db)
+		checker.PruneScriptRuns(p.db, p.settings.RunRetention())
 	}
 	p.dispatchEvents(ctx, &m, decision, saved)
 	var fresh shared.Monitor

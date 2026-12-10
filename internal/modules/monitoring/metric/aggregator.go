@@ -3,6 +3,7 @@ package metric
 import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"time"
 )
 
@@ -38,26 +39,49 @@ func (a *Aggregator) Record(tx *gorm.DB, monitorID uint, at time.Time, success b
 }
 
 func upsert(tx *gorm.DB, monitorID uint, bucket time.Time, kind string, successN, failureN, responseTime int) error {
-	minV, maxV := responseTime, responseTime
-	return tx.Exec(`
-INSERT INTO monitor_metrics
-  (monitor_id, bucket_time, bucket_type, total, success, failure, avg_response_time, max_response_time, min_response_time, sum_response_time)
-VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(monitor_id, bucket_time, bucket_type) DO UPDATE SET
-  total = monitor_metrics.total + 1,
-  success = monitor_metrics.success + excluded.success,
-  failure = monitor_metrics.failure + excluded.failure,
-  sum_response_time = monitor_metrics.sum_response_time + excluded.sum_response_time,
-  max_response_time = CASE
-    WHEN excluded.max_response_time > monitor_metrics.max_response_time THEN excluded.max_response_time
-    ELSE monitor_metrics.max_response_time END,
-  min_response_time = CASE
-    WHEN monitor_metrics.min_response_time = 0 THEN excluded.min_response_time
-    WHEN excluded.min_response_time = 0 THEN monitor_metrics.min_response_time
-    WHEN excluded.min_response_time < monitor_metrics.min_response_time THEN excluded.min_response_time
-    ELSE monitor_metrics.min_response_time END,
-  avg_response_time = CAST((monitor_metrics.sum_response_time + excluded.sum_response_time) AS INTEGER) / (monitor_metrics.total + 1)
-`, monitorID, bucket, kind, successN, failureN, responseTime, maxV, minV, responseTime).Error
+	row := shared.MonitorMetric{
+		MonitorID:       monitorID,
+		BucketTime:      bucket,
+		BucketType:      kind,
+		Total:           1,
+		Success:         successN,
+		Failure:         failureN,
+		AvgResponseTime: responseTime,
+		MaxResponseTime: responseTime,
+		MinResponseTime: responseTime,
+		SumResponseTime: int64(responseTime),
+	}
+	// MySQL 的 / 返回小数，写进整数列会四舍五入；DIV 与其他数据库的整数除法一样向下取整。
+	div := "/"
+	if tx.Dialector.Name() == "mysql" {
+		div = "DIV"
+	}
+	// 更新表达式只用绑定参数，不用 excluded 或 VALUES() 这类各库不同的写法。
+	// 平均值必须排在最前：MySQL 按书写顺序赋值，排在后面会读到已经累加过的 total 和 sum。
+	updates := clause.Set{
+		assign("avg_response_time", "(monitor_metrics.sum_response_time + ?) "+div+" (monitor_metrics.total + 1)", responseTime),
+		assign("total", "monitor_metrics.total + 1"),
+		assign("success", "monitor_metrics.success + ?", successN),
+		assign("failure", "monitor_metrics.failure + ?", failureN),
+		assign("sum_response_time", "monitor_metrics.sum_response_time + ?", responseTime),
+		assign("max_response_time",
+			"CASE WHEN ? > monitor_metrics.max_response_time THEN ? ELSE monitor_metrics.max_response_time END",
+			responseTime, responseTime),
+	}
+	// 0 表示没有耗时，不参与最小值。
+	if responseTime != 0 {
+		updates = append(updates, assign("min_response_time",
+			"CASE WHEN monitor_metrics.min_response_time = 0 OR ? < monitor_metrics.min_response_time THEN ? ELSE monitor_metrics.min_response_time END",
+			responseTime, responseTime))
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "monitor_id"}, {Name: "bucket_time"}, {Name: "bucket_type"}},
+		DoUpdates: updates,
+	}).Create(&row).Error
+}
+
+func assign(column, expr string, args ...any) clause.Assignment {
+	return clause.Assignment{Column: clause.Column{Name: column}, Value: gorm.Expr(expr, args...)}
 }
 
 type Summary struct {

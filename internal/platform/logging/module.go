@@ -36,7 +36,7 @@ func NewLogger(cfg *config.Config, logs *Store) *slog.Logger {
 }
 
 func logReady(cfg *config.Config, store *settings.Store, _ Bound) {
-	slog.Info("NWatch 启动", "version", version.Version, "addr", cfg.Addr(), "database", cfg.Database.Path, "workers", cfg.Scheduler.WorkerCount)
+	slog.Info("NWatch 启动", "version", version.Version, "addr", cfg.Addr(), "database", cfg.Database.Label(), "workers", cfg.Scheduler.WorkerCount)
 	if store.UsingDefaultPassword() {
 		slog.Warn("正在使用默认管理员密码 admin，请尽快在系统配置中修改，或通过环境变量设置")
 	}

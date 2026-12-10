@@ -7,6 +7,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/retention"
 	"gorm.io/gorm"
 )
 
@@ -24,9 +25,9 @@ func (r *Repository) Create(ctx context.Context, row *shared.ScriptRun) error {
 	return r.db.WithContext(ctx).Create(row).Error
 }
 
-// Prune 清理过量的历史执行记录。
-func (r *Repository) Prune(ctx context.Context) {
-	checker.PruneScriptRuns(r.db.WithContext(ctx))
+// Prune 按保留策略处理超期和超量的执行记录。
+func (r *Repository) Prune(ctx context.Context, policy retention.Policy) {
+	checker.PruneScriptRuns(r.db.WithContext(ctx), policy)
 }
 
 // Search 分页查询执行记录。

@@ -7,15 +7,17 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/checker"
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/settings"
 )
 
 // Resource 编排手动脚本执行：校验、执行、落库与记录清理。
 type Resource struct {
-	repo *Repository
+	repo     *Repository
+	settings *settings.Store
 }
 
-func NewResource(repo *Repository) *Resource {
-	return &Resource{repo: repo}
+func NewResource(repo *Repository, store *settings.Store) *Resource {
+	return &Resource{repo: repo, settings: store}
 }
 
 // Run 执行一次脚本并保存记录。
@@ -34,7 +36,7 @@ func (r *Resource) Run(ctx context.Context, request *ScriptRunRequest) (response
 	if err := r.repo.Create(ctx, &row); err != nil {
 		return response.Response[ScriptRunResponse]{}, errors.Internal("保存执行记录失败")
 	}
-	r.repo.Prune(ctx)
+	r.repo.Prune(ctx, r.settings.RunRetention())
 	return response.OK(row), nil
 }
 

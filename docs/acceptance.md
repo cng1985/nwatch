@@ -13,7 +13,7 @@
 | A07 受保护字段、零值、批量、ID、时间 | 达成 | 修改先读后应用字段；创建拒绝客户端主键；表格导入限 8MB；批量大小可配置 |
 | A08 查询白名单与上限 | 达成 | 分页上限 200、偏移保护；状态筛选白名单（service/docker）；导出上限 10000 |
 | A09 三份配置与字段字典 | 达成 | configs/ 三文件；load.go 显式登记 APP_* 与别名；未知键校验 |
-| A10 默认 SQLite、四库声明 | 达成（部分） | sqlite 已验证；其余三库连接实现、兼容性未验证（decisions D9） |
+| A10 默认 SQLite、四库声明 | 达成（部分） | sqlite、mysql、postgres 已用同一套测试验证；sqlserver 连接实现、兼容性未验证（decisions D9） |
 | A11 Gin 安全、错误输出、健康、启停 | 达成 | Recovery/RequestID/MaxBody/TrustedProxies；health live/ready；监听器同步报错；超时排空 |
 | A12 scripts 三入口闭环 | 达成 | build-platforms.cmd/.ps1、install-linux.sh；release 布局完整 |
 | A13 备份恢复与升级失败恢复 | 部分 | 手动/下载备份已验证；恢复演练与回切未验证（docs/deployment.md 已注明） |
@@ -29,4 +29,4 @@ go test ./...
 cd web && npm run build                 # 前端构建
 ```
 
-集成测试（tests/）覆盖：登录与监控检测流、分页与错误外壳、权限拦截（只读角色）、通知打码与测试发送、连续失败邮件节奏、主机与脚本记录、进程监控创建、定时任务 CRUD 与执行记录查询、终端票据与 WebSocket、服务/Docker/Kubernetes 适配与错误映射。
+集成测试（tests/）覆盖：登录与监控检测流、分页与错误外壳、权限拦截（只读角色）、通知打码与测试发送、连续失败邮件节奏、主机与脚本记录、进程监控创建、定时任务 CRUD 与执行记录查询、执行记录保留天数与超期删除/存档、终端票据与 WebSocket、服务/Docker/Kubernetes 适配与错误映射。

@@ -139,7 +139,7 @@ func (s *Store) Ensure(cfg *config.Config, prefs *settings.Store) error {
 		return nil
 	}
 	var admin Role
-	if err := s.db.Where("key = ?", RoleAdmin).First(&admin).Error; err != nil {
+	if err := s.db.Where(map[string]any{"key": RoleAdmin}).First(&admin).Error; err != nil {
 		return err
 	}
 	hash := ""
@@ -183,7 +183,7 @@ func (s *Store) ensureRole(key, name, description string, perms []string, syncPe
 		return err
 	}
 	var role Role
-	err = s.db.Where("key = ?", key).First(&role).Error
+	err = s.db.Where(map[string]any{"key": key}).First(&role).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		role = Role{Key: key, Name: name, Description: description, Builtin: true, Permissions: string(raw)}
 		return s.db.Create(&role).Error

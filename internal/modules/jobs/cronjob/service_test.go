@@ -6,9 +6,9 @@ import (
 	"errors"
 	"github.com/cng1985/nwatch/internal/platform/config"
 	"github.com/cng1985/nwatch/internal/platform/database"
+	"github.com/cng1985/nwatch/internal/platform/database/dbtest"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"gorm.io/gorm"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +116,7 @@ func TestDisabledJobIsNotClaimed(t *testing.T) {
 func testService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "cron.db")
+	dbtest.Configure(t, cfg)
 	db, err := database.Open(database.OptionsFromConfig(cfg))
 	if err != nil {
 		t.Fatal(err)

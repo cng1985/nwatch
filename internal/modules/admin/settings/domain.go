@@ -13,8 +13,12 @@ type SettingsRequest struct {
 	EventRetentionDays      int    `json:"eventRetentionDays"`
 	MetricRetentionDays     int    `json:"metricRetentionDays"`
 	HourMetricRetentionDays int    `json:"hourMetricRetentionDays"`
-	DefaultTimeout          int    `json:"defaultTimeout"`
-	DefaultInterval         int    `json:"defaultInterval"`
+	// RunRetentionDays 是定时任务和脚本执行记录的最长保留天数。不传时保持原值。
+	RunRetentionDays int `json:"runRetentionDays"`
+	// RunExpireAction 是执行记录超期后的处理方式：delete 或 archive。不传时保持原值。
+	RunExpireAction string `json:"runExpireAction"`
+	DefaultTimeout  int    `json:"defaultTimeout"`
+	DefaultInterval int    `json:"defaultInterval"`
 }
 
 // MailView 是邮件通道的展示视图，密码仅提示是否已设置。
@@ -36,6 +40,8 @@ type SettingsResponse struct {
 	EventRetentionDays      int      `json:"eventRetentionDays"`
 	MetricRetentionDays     int      `json:"metricRetentionDays"`
 	HourMetricRetentionDays int      `json:"hourMetricRetentionDays"`
+	RunRetentionDays        int      `json:"runRetentionDays"`
+	RunExpireAction         string   `json:"runExpireAction"`
 	DefaultTimeout          int      `json:"defaultTimeout"`
 	DefaultInterval         int      `json:"defaultInterval"`
 	WorkerCount             int      `json:"workerCount"`

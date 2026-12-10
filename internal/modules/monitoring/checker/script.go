@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
+	"github.com/cng1985/nwatch/internal/platform/retention"
 	"gorm.io/gorm"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -215,19 +218,26 @@ func ScriptRunFromCheck(m *shared.Monitor, result *Result) shared.ScriptRun {
 	}
 }
 
-// PruneScriptRuns 只保留最近 30 天、最多 5000 条执行记录。
-func PruneScriptRuns(db *gorm.DB) {
-	if db == nil {
+var scriptRunTable = retention.Table[shared.ScriptRun, shared.ScriptRunArchive]{
+	TimeColumn: "started_at",
+	ID:         func(row *shared.ScriptRun) uint { return row.ID },
+	Archive: func(row shared.ScriptRun, at time.Time) shared.ScriptRunArchive {
+		return shared.ScriptRunArchive{ScriptRun: row, ArchivedAt: at}
+	},
+}
+
+// 清理由每次执行和每小时的维护任务触发，同一时刻只需要一个在跑。
+var scriptRunSweep sync.Mutex
+
+// PruneScriptRuns 按保留策略处理超期和超量的脚本执行记录：删除，或移入 script_runs_archive。
+func PruneScriptRuns(db *gorm.DB, policy retention.Policy) {
+	if db == nil || !scriptRunSweep.TryLock() {
 		return
 	}
-	cutoff := time.Now().Add(-30 * 24 * time.Hour)
-	_ = db.Where("started_at < ?", cutoff).Delete(&shared.ScriptRun{}).Error
-	var keep shared.ScriptRun
-	err := db.Model(&shared.ScriptRun{}).Order("id desc").Offset(4999).Limit(1).Take(&keep).Error
-	if err != nil || keep.ID == 0 {
-		return
+	defer scriptRunSweep.Unlock()
+	if _, err := retention.Sweep(db, scriptRunTable, policy, time.Now()); err != nil {
+		slog.Error("清理脚本执行记录失败", "err", err.Error())
 	}
-	_ = db.Where("id < ?", keep.ID).Delete(&shared.ScriptRun{}).Error
 }
 
 type limitWriter struct {

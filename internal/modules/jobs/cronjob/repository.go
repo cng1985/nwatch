@@ -116,7 +116,7 @@ func (r *Repository) SearchRuns(ctx context.Context, search *CronRunSearch) (res
 		q = q.Where("success = ?", false)
 	}
 	if trigger := strings.TrimSpace(search.Trigger); trigger != "" {
-		q = q.Where("trigger = ?", trigger)
+		q = q.Where(map[string]any{"trigger": trigger})
 	}
 	if !search.FromTime.IsZero() {
 		q = q.Where("started_at >= ?", search.FromTime)
@@ -147,6 +147,11 @@ func (r *Repository) OneEntity(ctx context.Context, id uint) (*CronJob, error) {
 	return &job, nil
 }
 
+// isUnique 判断是否违反唯一约束。SQLite 和 PostgreSQL 的报错里有 unique，MySQL 是 Duplicate entry。
 func isUnique(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "unique")
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate")
 }

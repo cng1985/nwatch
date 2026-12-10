@@ -10,7 +10,7 @@ configs/
 data/app.db
 ```
 
-不依赖 MySQL、Redis 或消息队列。
+不依赖 MySQL、Redis 或消息队列。需要时也可以把数据放在 MySQL 或 PostgreSQL 里，见「数据库支持」。
 
 ## 能力
 
@@ -20,6 +20,7 @@ data/app.db
 - 本机 CPU、内存、磁盘：15 秒采样，1 小时到 7 天趋势；可按使用率阈值告警。进程可按 CPU 或内存排序查看
 - 进程监控：从本机进程中选择程序。进程停止后按现有通知渠道提醒；也可设置 CPU、内存阈值，超过后同样告警。进程重启后按进程名或命令行继续识别，不依赖 PID
 - 脚本执行：定时检查或在页面上手动执行，记录退出码和输出
+- 执行记录保留：定时任务和脚本的执行记录默认保留 5 天，超期后删除，也可以改为移入存档表
 - 定时任务：用 5 段 cron 表达式执行脚本，或发起 HTTP/HTTPS 请求。POST 支持 JSON、Form、FormData、XML 和 Text。时间按系统配置里的时区计算，同一个任务不会重叠执行
 - 在线终端：登录后在管理台打开本机交互式 Shell。Linux 使用 bash 或 sh，Windows 10 1809 及以上通过 ConPTY 使用 PowerShell 或 cmd
 - 系统服务：在管理台列出本机 systemd 服务，启动、停止、重启，并用 journalctl 查看日志
@@ -50,6 +51,7 @@ internal/platform/
   response/ errors/       统一响应外壳与错误分类、应用码
   middleware/ routing/    认证、授权、恢复、请求标识；路由注册契约
   server/                 Gin 引擎、健康端点与 HTTP 生命周期
+  retention/              执行记录超期后的删除与存档
   logging/ auth/ settings/ domain/ httpreq/ version/
 internal/modules/
   migrations/             受控迁移模型清单
@@ -192,9 +194,30 @@ docker run --rm -p 8080:8080 \
 
 任务可以是脚本，也可以是网络请求。网络请求支持 GET，以及 POST 的 JSON、Form、FormData、XML 和 Text。表单和 FormData 按 `key=value` 填写，发送时分别使用 `application/x-www-form-urlencoded` 和 `multipart/form-data`。JSON、XML、Text 会带上对应的 Content-Type。状态码在 200 到 299 之间算成功。
 
-执行时间使用系统配置中的时区。超时最长 1 小时，执行记录保留 30 天。任务还在跑时，下一次到点会被跳过，同一个任务不会并行执行。配置导入导出会带上这些任务。
+执行时间使用系统配置中的时区。超时最长 1 小时，执行记录默认保留 5 天（见「执行记录保留」）。任务还在跑时，下一次到点会被跳过，同一个任务不会并行执行。配置导入导出会带上这些任务。
 
 执行记录在页面右侧抽屉里查询，可按任务、结果、触发方式、时间和关键字筛选。`GET /api/cron-runs` 支持 `jobId`、`success`（`true` 或 `false`）、`trigger`（`schedule` 或 `manual`）、`keyword`、`from`、`to`。日期写成 `YYYY-MM-DD`，按系统时区的自然日，结束日期当天包含在内。单个任务的记录接口接受除 `jobId` 以外的同样条件。
+
+## 执行记录保留
+
+定时任务和脚本的执行记录有最长保留时间，默认 5 天。在管理台「系统配置」里修改「执行记录保留（天）」和「执行记录超期后」，保存后立即生效；也可以在 `configs/application.yaml` 里设置初始值：
+
+```yaml
+history:
+  run_retention_days: 5      # 最长保留天数
+  run_expire_action: delete  # delete 删除；archive 移入存档表
+```
+
+页面上保存过的值优先于配置文件。
+
+- `delete`：超期记录直接删除
+- `archive`：超期记录移入 `cron_runs_archive`（定时任务）和 `script_runs_archive`（脚本）。存档表的列与原表相同，沿用原记录的编号，另有 `archived_at` 记录存档时间。移入和从原表删除在同一个事务里完成
+- 存档表里的记录不在页面上显示，也不会自动清理，需要时直接查询数据库
+- 每张表最多保留 5000 条。超出时最旧的记录即使没到期，也按同样方式删除或存档
+- 每次任务或脚本执行完会处理一次，另外每小时处理一次
+- 删除定时任务时会同时删除它还在保留期内的执行记录，已经存档的记录不受影响
+
+从保留 30 天的旧版本升级后，超过 5 天的执行记录会在启动后的第一次清理中被删除。想留下这些记录，先在配置文件里把 `run_expire_action` 设为 `archive`，或把 `run_retention_days` 调大，再启动新版本。
 
 ## 监控导入导出
 
@@ -244,7 +267,24 @@ docker run --rm -p 8080:8080 \
 
 ## 数据库支持
 
-默认 SQLite（`data/app.db`，WAL）。`database.driver` 支持 `mysql`、`postgres`、`sqlserver`，连接串用 `database.dsn` / `APP_DATABASE_DSN` 注入。sqlite 已在本项目验证；其余三库的迁移、约束与并发用例尚未验证（见 `docs/decisions.md` D9）。
+默认 SQLite（`data/app.db`，WAL）。`database.driver` 还支持 `mysql`、`postgres`（也可以写 `pgsql`）和 `sqlserver`，连接串用 `database.dsn` / `APP_DATABASE_DSN` 注入：
+
+```bash
+# MySQL：需要 parseTime=True，字符集用 utf8mb4
+APP_DATABASE_DRIVER=mysql
+APP_DATABASE_DSN='nwatch:密码@tcp(127.0.0.1:3306)/nwatch?charset=utf8mb4&parseTime=True&loc=Local'
+
+# PostgreSQL
+APP_DATABASE_DRIVER=postgres
+APP_DATABASE_DSN='host=127.0.0.1 port=5432 user=nwatch password=密码 dbname=nwatch sslmode=disable'
+```
+
+数据库和账号需要事先建好，表在启动时自动创建。SQLite、MySQL 8.0 和 PostgreSQL 16 跑过同一套测试，包括执行记录的删除和存档；SQL Server 只实现了连接，没有验证（见 `docs/decisions.md` D9）。
+
+使用 MySQL 或 PostgreSQL 时有两点不同：
+
+- 管理台的数据库备份和每日自动备份只适用于 SQLite，请改用 `mysqldump`、`pg_dump`
+- PostgreSQL 的关键字搜索区分大小写，SQLite 和 MySQL 不区分
 
 ## 测试
 
@@ -256,3 +296,15 @@ cd web && npm run build
 ```
 
 集成测试位于 `tests/`，通过完整装配的业务模块走 HTTP 验证行为。
+
+测试默认使用临时 SQLite 文件。要在 MySQL 或 PostgreSQL 上跑同一套测试，设置下面两个环境变量。每个测试会新建一个独立的数据库（MySQL）或 schema（PostgreSQL），结束后删除，所以账号需要有建库或建 schema 的权限：
+
+```bash
+NWATCH_TEST_DB_DRIVER=mysql \
+NWATCH_TEST_DB_DSN='nwatch:密码@tcp(127.0.0.1:3306)/nwatch_test?charset=utf8mb4&parseTime=True&loc=Local' \
+go test ./...
+
+NWATCH_TEST_DB_DRIVER=postgres \
+NWATCH_TEST_DB_DSN='host=127.0.0.1 user=nwatch password=密码 dbname=nwatch_test sslmode=disable' \
+go test ./...
+```

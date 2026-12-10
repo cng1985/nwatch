@@ -3,7 +3,10 @@
 ## 驱动与连接
 
 - 默认 SQLite（纯 Go 驱动，免 CGO），相对路径相对 data-dir 解析。
-- 同时支持 mysql、postgres、sqlserver：通过 `database.dsn`/APP_DATABASE_DSN 提供原生连接串。声明矩阵：sqlite 已验证，其余三库连接能力已实现、兼容性待按规范 22 节验证（见 docs/decisions.md D9）。
+- 同时支持 mysql、postgres（别名 pgsql）、sqlserver：通过 `database.dsn`/APP_DATABASE_DSN 提供原生连接串。声明矩阵：sqlite、mysql（8.0）、postgres（16）已用同一套测试验证；sqlserver 只实现连接，兼容性未验证（见 docs/decisions.md D9）。
+- MySQL 连接串需要 `parseTime=True`，字符集用 utf8mb4。
+- 业务 SQL 只用 GORM 的通用语句。列名是保留字时（如 roles.key、cron_runs.trigger）由 GORM 加引号，不手写在条件字符串里；需要冲突更新时用 GORM 的冲突子句，不手写 ON CONFLICT 或 ON DUPLICATE KEY。
+- 内置备份（VACUUM INTO）只适用于 SQLite；其他数据库跳过自动备份，手动备份接口返回提示。
 - `database.enabled=false` 时不初始化数据库；未知驱动或参数缺失启动失败，不静默回退。
 
 ## 迁移
@@ -22,4 +25,14 @@
 
 ## 保留与清理
 
-maintenance 按设置中的保留天数清理：检测记录、事件、指标、小时指标、终端命令审计、运行日志、定时任务执行记录。
+maintenance 按设置中的保留天数清理：检测记录、事件、指标、小时指标、终端命令审计、运行日志、定时任务执行记录、脚本执行记录。
+
+### 执行记录（cron_runs、script_runs）
+
+- 最长保留天数：`history.run_retention_days`，默认 5；系统配置里保存的 `run_retention_days` 优先。
+- 超期处理：`history.run_expire_action`，`delete`（默认）或 `archive`；系统配置里保存的 `run_expire_action` 优先。
+- `archive` 把超期记录移入 `cron_runs_archive`、`script_runs_archive`。存档表的列与原表相同，主键沿用原记录的 id，另有带索引的 `archived_at`。每批 200 条，写入存档表和从原表删除在同一个事务里；存档表里已有同 id 的行时跳过。
+- 每张表最多 5000 条，超出的最旧记录按同样方式处理。
+- 触发时机：每次任务或脚本执行后，以及每小时的 maintenance。实现在 `internal/platform/retention`。
+- 存档表不会自动清理，也没有查询接口。
+- 存档沿用原 id，依赖数据库允许向自增主键写入指定值；SQLite、MySQL、PostgreSQL 已验证。

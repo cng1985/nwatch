@@ -18,7 +18,7 @@ internal/
 │   └── admin/         系统管理分组：access、settings、backup、logview
 └── platform/
     ├── config/        配置加载、覆盖与验证（configs/ 三文件 + profile + 环境变量）
-    ├── database/      四库连接、连接池与生命周期
+    ├── database/      四库连接、连接池与生命周期；dbtest 让测试按环境变量选择数据库
     ├── domain/        可信 Scope 与分页边界
     ├── response/      泛型结果与 Gin 直接输出函数
     ├── errors/        错误分类、应用码与公开消息
@@ -28,6 +28,7 @@ internal/
     ├── logging/       结构化日志与可查询日志存储
     ├── auth/          身份、会话、角色和权限（含用户/角色实体）
     ├── settings/      运行时可变系统设置
+    ├── retention/     执行记录超期后的删除与存档
     ├── httpreq/       受控 HTTP 请求体构造
     └── version/       版本信息
 configs/                application.yaml、application-dev.yaml、application-pro.yaml

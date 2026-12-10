@@ -11,11 +11,11 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
 	"github.com/cng1985/nwatch/internal/platform/config"
+	"github.com/cng1985/nwatch/internal/platform/database/dbtest"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"github.com/cng1985/nwatch/tests/harness"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 )
@@ -32,7 +32,7 @@ func TestDownSchedulesNotifyUntilRecovery(t *testing.T) {
 	defer upstream.Close()
 
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "sched.db")
+	dbtest.Configure(t, cfg)
 	db := harness.OpenDB(t, cfg)
 	store, err := settings.New(db, cfg)
 	if err != nil {

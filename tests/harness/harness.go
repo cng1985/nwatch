@@ -9,16 +9,18 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/migrations"
 	"github.com/cng1985/nwatch/internal/platform/config"
 	"github.com/cng1985/nwatch/internal/platform/database"
+	"github.com/cng1985/nwatch/internal/platform/database/dbtest"
 	"gorm.io/gorm"
 )
 
-// NewConfig 返回使用临时数据目录的测试配置。
+// NewConfig 返回使用临时数据目录的测试配置。数据库默认是临时 SQLite 文件，
+// 也可以用环境变量指向 MySQL 或 PostgreSQL（见 dbtest）。
 func NewConfig(t *testing.T) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.App.DataDir = dir
-	cfg.Database.Path = filepath.Join(dir, "nwatch-test.db")
+	dbtest.Configure(t, cfg)
 	cfg.Security.Username = "admin"
 	cfg.Security.Password = "test-pass"
 	cfg.Security.JWTSecret = "test-secret"

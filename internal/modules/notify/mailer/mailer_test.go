@@ -5,10 +5,10 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer/fakesmtp"
 	"github.com/cng1985/nwatch/internal/platform/config"
+	"github.com/cng1985/nwatch/internal/platform/database/dbtest"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"github.com/cng1985/nwatch/tests/harness"
 	"net"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,7 +50,7 @@ func TestSendAndRetry(t *testing.T) {
 	}
 	port, _ := strconv.Atoi(portText)
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "mail.db")
+	dbtest.Configure(t, cfg)
 	cfg.Mail = config.MailConfig{
 		Enabled: true, Host: host, Port: port, Username: "mailer", Password: "secret",
 		From: "NMonitor <nmonitor@example.com>", To: "ops@example.com", Encryption: "none",

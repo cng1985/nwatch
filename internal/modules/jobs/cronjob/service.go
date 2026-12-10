@@ -214,7 +214,7 @@ func (s *Service) Run(id uint, trigger string) (*CronRun, error) {
 	if err := s.finish(&job, out, status); err != nil {
 		return &row, err
 	}
-	Prune(s.db)
+	Prune(s.db, s.settings.RunRetention())
 	return &row, nil
 }
 
