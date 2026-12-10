@@ -70,9 +70,9 @@
 
 ## D11：会话时长与 SQLite 路径别名
 
-- **决策**：有效会话时长仍是 `security.jwt_ttl`，默认 24h。规范字段 `auth.session_ttl` 与 `APP_AUTH_SESSION_TTL` 会写入同一时长。SQLite 文件以 `database.sqlite.path` 为准，`database.path` 保留为兼容别名；二者在加载后解析为同一个绝对路径。
-- **原因**：既有部署与测试使用 24h 令牌和 `database.path`。规范初始 8h 会改变已登录会话的过期时间。
-- **影响**：只设置 `APP_AUTH_SESSION_TTL` 时，令牌有效期跟着改变。相对路径相对 data-dir，不重复拼接 `data/`。
+- **决策**：令牌有效期默认 24h。YAML 或 `APP_AUTH_SESSION_TTL` 显式写出 `auth.session_ttl` 时用它，并写入 `security.jwt_ttl`；只写出 `security.jwt_ttl` 时继续用旧字段。SQLite 文件在显式写出 `database.sqlite.path` 时用它，否则用显式 `database.path`。Default() 里的 `app.db` 和 24h 不算用户配置。加载后两个路径字段是同一个绝对路径，两个时长字段是同一个值。
+- **原因**：既有部署只配置 `database.path` 或 `security.jwt_ttl`。把结构体默认值当成已配置，会打开另一份数据库或忽略缩短后的会话时长。
+- **影响**：两个字段都显式写出时，标准字段（`sqlite.path`、`auth.session_ttl`）优先。相对路径相对 data-dir，不重复拼接 `data/`。
 
 ## D12：请求超时字段不作为全局写超时
 

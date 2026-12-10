@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func writeConfig(t *testing.T, dir, name, content string) {
@@ -114,6 +115,74 @@ func TestLegacyEnvAlias(t *testing.T) {
 	}
 	if cfg.Security.Password != "legacy-pass" {
 		t.Fatalf("legacy alias %q", cfg.Security.Password)
+	}
+}
+
+func TestLegacyDatabasePathIsKeptWhenSQLitePathOmitted(t *testing.T) {
+	dir := t.TempDir()
+	data := t.TempDir()
+	writeConfig(t, dir, "application.yaml", "database:\n  path: production.db\n")
+	paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: data, Profile: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(data, "production.db")
+	if cfg.Database.Path != want || cfg.Database.SQLite.Path != want {
+		t.Fatalf("path %q sqlite %q", cfg.Database.Path, cfg.Database.SQLite.Path)
+	}
+}
+
+func TestExplicitSQLitePathOverridesLegacyPath(t *testing.T) {
+	dir := t.TempDir()
+	data := t.TempDir()
+	writeConfig(t, dir, "application.yaml", "database:\n  path: production.db\n  sqlite:\n    path: next.db\n")
+	paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: data, Profile: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(data, "next.db")
+	if cfg.Database.Path != want || cfg.Database.SQLite.Path != want {
+		t.Fatalf("path %q sqlite %q", cfg.Database.Path, cfg.Database.SQLite.Path)
+	}
+}
+
+func TestSessionTTLFromYAMLAppliesToTokenLifetime(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "application.yaml", "auth:\n  session_ttl: 1h\n")
+	paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: dir, Profile: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.SessionTTL != time.Hour || cfg.Security.JWTTTL != time.Hour {
+		t.Fatalf("session %s jwt %s", cfg.Auth.SessionTTL, cfg.Security.JWTTTL)
+	}
+}
+
+func TestLegacyJWTTTLKeptWhenSessionTTLOmitted(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "application.yaml", "security:\n  jwt_ttl: 8h\n")
+	paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: dir, Profile: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Security.JWTTTL != 8*time.Hour || cfg.Auth.SessionTTL != 8*time.Hour {
+		t.Fatalf("session %s jwt %s", cfg.Auth.SessionTTL, cfg.Security.JWTTTL)
 	}
 }
 

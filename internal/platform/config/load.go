@@ -126,7 +126,8 @@ func Load(paths Paths) (*Config, error) {
 		DataDir:   paths.DataDir,
 	}
 	cfg.applyEnv()
-	cfg.resolveSQLitePath(paths.DataDir)
+	cfg.resolveSQLitePath(paths.DataDir, merged)
+	cfg.reconcileSession(merged)
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
 	}
@@ -134,8 +135,10 @@ func Load(paths Paths) (*Config, error) {
 }
 
 // resolveSQLitePath 把 SQLite 相对路径解析到 data-dir。
-// database.sqlite.path 优先；database.path 是既有配置的兼容别名。绝对路径保持不变。
-func (c *Config) resolveSQLitePath(dataDir string) {
+// 只认 YAML 或环境变量里真正出现的键：显式 database.sqlite.path 优先，
+// 否则使用显式 database.path。Default() 里的 app.db 不算用户配置。
+// 绝对路径保持不变。
+func (c *Config) resolveSQLitePath(dataDir string, yaml map[string]any) {
 	if !c.Database.Enabled {
 		return
 	}
@@ -143,9 +146,19 @@ func (c *Config) resolveSQLitePath(dataDir string) {
 	if driver != "" && driver != "sqlite" {
 		return
 	}
-	rel := strings.TrimSpace(c.Database.SQLite.Path)
-	if rel == "" {
+	sqliteExplicit := yamlHas(yaml, "database", "sqlite", "path") || envTextSet("APP_DATABASE_SQLITE_PATH")
+	legacyExplicit := yamlHas(yaml, "database", "path")
+	var rel string
+	switch {
+	case sqliteExplicit:
+		rel = strings.TrimSpace(c.Database.SQLite.Path)
+	case legacyExplicit:
 		rel = strings.TrimSpace(c.Database.Path)
+	default:
+		rel = strings.TrimSpace(c.Database.SQLite.Path)
+		if rel == "" {
+			rel = strings.TrimSpace(c.Database.Path)
+		}
 	}
 	if rel == "" {
 		rel = "app.db"
@@ -155,6 +168,58 @@ func (c *Config) resolveSQLitePath(dataDir string) {
 	}
 	c.Database.SQLite.Path = rel
 	c.Database.Path = rel
+}
+
+// reconcileSession 让令牌时长跟随真正写出来的配置。
+// 显式 auth.session_ttl（含 APP_AUTH_SESSION_TTL）优先于显式 security.jwt_ttl；
+// 两者都没写时保持默认 24h。Default() 里已有的正数不能挡住 YAML。
+func (c *Config) reconcileSession(yaml map[string]any) {
+	sessionExplicit := yamlHas(yaml, "auth", "session_ttl") || envDurationSet("APP_AUTH_SESSION_TTL")
+	jwtExplicit := yamlHas(yaml, "security", "jwt_ttl")
+	switch {
+	case sessionExplicit && c.Auth.SessionTTL > 0:
+		c.Security.JWTTTL = c.Auth.SessionTTL
+	case jwtExplicit && c.Security.JWTTTL > 0:
+		c.Auth.SessionTTL = c.Security.JWTTTL
+	default:
+		if c.Auth.SessionTTL <= 0 {
+			c.Auth.SessionTTL = 24 * time.Hour
+		}
+		c.Security.JWTTTL = c.Auth.SessionTTL
+	}
+}
+
+func yamlHas(m map[string]any, keys ...string) bool {
+	var cur any = m
+	for i, key := range keys {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return false
+		}
+		value, ok := obj[key]
+		if !ok {
+			return false
+		}
+		if i == len(keys)-1 {
+			return true
+		}
+		cur = value
+	}
+	return false
+}
+
+func envTextSet(key string) bool {
+	value, ok := os.LookupEnv(key)
+	return ok && strings.TrimSpace(value) != ""
+}
+
+func envDurationSet(key string) bool {
+	value, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(value) == "" {
+		return false
+	}
+	_, err := time.ParseDuration(strings.TrimSpace(value))
+	return err == nil
 }
 
 func appName(configured string) string {
