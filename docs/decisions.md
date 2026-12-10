@@ -57,6 +57,8 @@
 
 ## D9：四库支持声明
 
-- **决策**：sqlite 已验证；mysql、postgres、sqlserver 的连接能力已实现（driver + DSN + 连接池），兼容性未验证。
+- **决策**：sqlite、mysql、postgres 已验证；sqlserver 的连接能力已实现（driver + DSN + 连接池），兼容性未验证。
 - **原因**：规范要求未经验证只标记计划支持。
-- **后续**：按规范 22 节对声明数据库补迁移、约束与关键并发用例后更新支持矩阵。
+- **验证**：`go test ./...` 在 SQLite、MySQL 8.0.46、PostgreSQL 16.16 上全部通过（用 NWATCH_TEST_DB_DRIVER / NWATCH_TEST_DB_DSN 切换，见 README「测试」），覆盖迁移、唯一约束、指标冲突更新、执行记录删除与存档；并用编译出的二进制分别连接 MySQL 和 PostgreSQL 走过登录、定时任务执行、脚本执行和存档。
+- **已知差异**：内置备份只适用于 SQLite；PostgreSQL 的 LIKE 区分大小写；没有做多实例并发启动和高并发写入的专项验证。
+- **后续**：sqlserver 按规范 22 节补验证后更新支持矩阵。

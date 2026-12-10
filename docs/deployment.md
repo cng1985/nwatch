@@ -16,6 +16,8 @@ go test ./...     # 全量测试
 - 覆盖顺序：基础 < profile < 环境变量（APP_*，NMONITOR_* 为已登记别名）< 命令行。
 - 启动定位参数：--base-dir/APP_BASE_DIR、--config-dir/APP_CONFIG_DIR、--data-dir/APP_DATA_DIR、--profile/APP_PROFILE。
 - 生产凭据不写入配置文件；用 deploy/nwatch.env.example 建立环境文件。
+- 数据库：默认 SQLite。改用 MySQL 或 PostgreSQL 时设置 APP_DATABASE_DRIVER（mysql / postgres）和 APP_DATABASE_DSN，数据库和账号事先建好，表在启动时自动创建。MySQL 连接串需要 `parseTime=True`。
+- 执行记录保留：`history.run_retention_days`（默认 5）和 `history.run_expire_action`（delete / archive），也可以在管理台「系统配置」里修改，页面上保存的值优先。
 
 ## 发布打包（Windows 入口 / 跨平台目标）
 
@@ -50,3 +52,4 @@ docker run -e APP_PROFILE=pro -e APP_ADMIN_PASSWORD=... -p 8080:8080 -v nwatch-d
 
 - GET /health/live、/health/ready（HTTP 200/503）。
 - 管理台"系统设置"页提供手动备份与下载（SQLite 在线一致备份），备份目录默认 data/backups，保留 7 天。
+- 使用 MySQL 或 PostgreSQL 时没有内置备份和每日自动备份，请用 mysqldump、pg_dump 等数据库自带工具。
