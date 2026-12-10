@@ -48,6 +48,13 @@ func TestCronJobAPI(t *testing.T) {
 	}
 	id := strconv.FormatUint(uint64(job.ID), 10)
 
+	rec = do(t, s, http.MethodPost, "/api/cron-jobs", token, map[string]any{
+		"name": "清理临时文件", "cron": "@hourly", "command": "echo again",
+	})
+	if !strings.Contains(rec.Body.String(), `"code":400`) || !strings.Contains(rec.Body.String(), "名称已存在") {
+		t.Fatalf("duplicate name %d %s", rec.Code, rec.Body.String())
+	}
+
 	rec = do(t, s, http.MethodPost, "/api/cron-jobs/"+id+"/run", token, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "cron-api") || !strings.Contains(rec.Body.String(), `"success":true`) {
 		t.Fatalf("run %d %s", rec.Code, rec.Body.String())

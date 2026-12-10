@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/cng1985/nwatch/internal/modules/jobs/cronjob"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
@@ -77,7 +78,7 @@ func (s *Service) RunOnce() {
 		Delete(&shared.MonitorMetric{}).Error; err != nil {
 		slog.Error("清理小时统计失败", "err", err.Error())
 	}
-	if s.cfg.Backup.Enabled {
+	if s.cfg.Backup.Enabled && BackupSupported(s.db) {
 		s.maybeBackup(now)
 	}
 }
@@ -131,7 +132,18 @@ func (s *Service) pruneBackups() {
 	}
 }
 
+// ErrBackupUnsupported 表示当前数据库不是 SQLite，不能用内置备份。
+var ErrBackupUnsupported = errors.New("内置备份只支持 SQLite，MySQL 和 PostgreSQL 请使用 mysqldump、pg_dump 等数据库自带工具")
+
+// BackupSupported 报告当前数据库能否用内置备份。
+func BackupSupported(db *gorm.DB) bool {
+	return db != nil && db.Dialector.Name() == "sqlite"
+}
+
 func BackupTo(db *gorm.DB, dest string) error {
+	if !BackupSupported(db) {
+		return ErrBackupUnsupported
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer/fakesmtp"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
 	"github.com/cng1985/nwatch/internal/platform/config"
+	"github.com/cng1985/nwatch/internal/platform/database/dbtest"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"github.com/cng1985/nwatch/tests/harness"
 	"gorm.io/gorm"
@@ -14,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +42,7 @@ func TestReminderCadence(t *testing.T) {
 	defer hook.Close()
 
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "remind.db")
+	dbtest.Configure(t, cfg)
 	cfg.Mail = config.MailConfig{
 		Enabled: true, Host: host, Port: port, Username: "mailer", Password: "secret",
 		From: "nmonitor@example.com", To: "ops@example.com", Encryption: "none",
@@ -137,7 +137,7 @@ func TestReminderCadence(t *testing.T) {
 
 func TestReminderCatchUpAndBackfill(t *testing.T) {
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "remind.db")
+	dbtest.Configure(t, cfg)
 	db := harness.OpenDB(t, cfg)
 	store, err := settings.New(db, cfg)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestReminderLegacyDownNotifiesWeCom(t *testing.T) {
 	defer hook.Close()
 
 	cfg := config.Default()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "legacy.db")
+	dbtest.Configure(t, cfg)
 	db := harness.OpenDB(t, cfg)
 	store, err := settings.New(db, cfg)
 	if err != nil {

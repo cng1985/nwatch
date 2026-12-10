@@ -29,6 +29,9 @@ func NewResource(cfg *config.Config, db *gorm.DB, store *settings.Store, cron *c
 
 // CreateBackup 在备份目录生成一份手动备份。
 func (r *Resource) CreateBackup(ctx context.Context) (response.Response[BackupFileResponse], error) {
+	if !maintenance.BackupSupported(r.db) {
+		return response.Response[BackupFileResponse]{}, apperrors.BadRequest(maintenance.ErrBackupUnsupported.Error())
+	}
 	if err := os.MkdirAll(r.cfg.Backup.Dir, 0o755); err != nil {
 		return response.Response[BackupFileResponse]{}, apperrors.Internal("创建备份目录失败")
 	}
@@ -42,6 +45,9 @@ func (r *Resource) CreateBackup(ctx context.Context) (response.Response[BackupFi
 
 // DownloadBackup 生成临时备份并交给调用方按下载协议输出。
 func (r *Resource) DownloadBackup(ctx context.Context) (string, string, error) {
+	if !maintenance.BackupSupported(r.db) {
+		return "", "", apperrors.BadRequest(maintenance.ErrBackupUnsupported.Error())
+	}
 	dest := filepath.Join(os.TempDir(), "nmonitor-backup-"+time.Now().Format("20060102-150405")+".db")
 	if err := maintenance.BackupTo(r.db, dest); err != nil {
 		return "", "", apperrors.Internal("备份失败")
