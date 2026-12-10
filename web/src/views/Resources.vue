@@ -107,7 +107,7 @@ import Icon from '../components/Icon.vue'
 import UsageChart from '../components/UsageChart.vue'
 import { api } from '../api'
 import { bytes, duration, isDemo } from '../format'
-import { can } from '../session'
+import { can } from '../stores/session'
 
 const ranges = [{ id: '1h', label: '1 小时' }, { id: '6h', label: '6 小时' }, { id: '24h', label: '24 小时' }, { id: '7d', label: '7 天' }]
 const range = ref('1h')

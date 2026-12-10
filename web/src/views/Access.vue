@@ -101,7 +101,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import { isDemo } from '../format'
-import { can, loadSession, session } from '../session'
+import { can, loadSession, session } from '../stores/session'
 
 const demoCatalog = [
   { key: 'overview', label: '总览', items: [{ key: 'dashboard.read', label: '查看总览' }] },

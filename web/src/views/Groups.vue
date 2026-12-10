@@ -25,7 +25,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { demoGroups } from '../demo'
 import { isDemo } from '../format'
 const items = ref([])

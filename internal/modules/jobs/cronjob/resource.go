@@ -16,11 +16,11 @@ import (
 // Resource 编排定时任务业务：校验、CRUD、执行与预览。
 type Resource struct {
 	repo     *Repository
-	service  *Service
+	service  *Runner
 	settings *settings.Store
 }
 
-func NewResource(repo *Repository, service *Service, store *settings.Store) *Resource {
+func NewResource(repo *Repository, service *Runner, store *settings.Store) *Resource {
 	return &Resource{repo: repo, service: service, settings: store}
 }
 
@@ -36,11 +36,11 @@ func (r *Resource) Search(ctx context.Context, search *CronJobSearch) (response.
 }
 
 // One 查询单个定时任务。
-func (r *Resource) One(ctx context.Context, id uint) (response.Response[CronJobResponse], error) {
-	if id == 0 {
+func (r *Resource) One(ctx context.Context, request *CronJobRequest) (response.Response[CronJobResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[CronJobResponse]{}, apperrors.BadRequest("无效的编号")
 	}
-	return r.repo.One(ctx, id)
+	return r.repo.One(ctx, request)
 }
 
 // Create 创建定时任务。
@@ -49,15 +49,15 @@ func (r *Resource) Create(ctx context.Context, request *CronJobRequest) (respons
 	if err != nil {
 		return response.Response[CronJobResponse]{}, err
 	}
-	return r.repo.Create(ctx, job)
+	return r.repo.insert(ctx, job)
 }
 
 // Update 修改定时任务。
-func (r *Resource) Update(ctx context.Context, id uint, request *CronJobRequest) (response.Response[CronJobResponse], error) {
-	if id == 0 {
+func (r *Resource) Update(ctx context.Context, request *CronJobRequest) (response.Response[CronJobResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[CronJobResponse]{}, apperrors.BadRequest("无效的编号")
 	}
-	current, err := r.repo.OneEntity(ctx, id)
+	current, err := r.repo.oneEntity(ctx, request.ID)
 	if err != nil {
 		return response.Response[CronJobResponse]{}, err
 	}
@@ -65,35 +65,35 @@ func (r *Resource) Update(ctx context.Context, id uint, request *CronJobRequest)
 	if err != nil {
 		return response.Response[CronJobResponse]{}, err
 	}
-	return r.repo.Update(ctx, job)
+	return r.repo.save(ctx, job)
 }
 
 // Delete 删除定时任务。执行中的任务返回冲突。
-func (r *Resource) Delete(ctx context.Context, id uint) (response.Response[CronJobOKResponse], error) {
-	if id == 0 {
+func (r *Resource) Delete(ctx context.Context, request *CronJobRequest) (response.Response[CronJobOKResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[CronJobOKResponse]{}, apperrors.BadRequest("无效的编号")
 	}
-	if r.service.Busy(id) {
+	if r.service.Busy(request.ID) {
 		return response.Response[CronJobOKResponse]{}, apperrors.Conflict("任务正在执行，请稍后再删除")
 	}
-	return r.repo.Delete(ctx, id)
+	return r.repo.Delete(ctx, request)
 }
 
 // Enable 启用定时任务。
-func (r *Resource) Enable(ctx context.Context, id uint) (response.Response[CronJobResponse], error) {
-	return r.SetEnabled(ctx, id, true)
+func (r *Resource) Enable(ctx context.Context, request *CronJobRequest) (response.Response[CronJobResponse], error) {
+	return r.setEnabled(ctx, request, true)
 }
 
 // Disable 停用定时任务。
-func (r *Resource) Disable(ctx context.Context, id uint) (response.Response[CronJobResponse], error) {
-	return r.SetEnabled(ctx, id, false)
+func (r *Resource) Disable(ctx context.Context, request *CronJobRequest) (response.Response[CronJobResponse], error) {
+	return r.setEnabled(ctx, request, false)
 }
 
-func (r *Resource) SetEnabled(ctx context.Context, id uint, enabled bool) (response.Response[CronJobResponse], error) {
-	if id == 0 {
+func (r *Resource) setEnabled(ctx context.Context, request *CronJobRequest, enabled bool) (response.Response[CronJobResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[CronJobResponse]{}, apperrors.BadRequest("无效的编号")
 	}
-	job, err := r.service.SetEnabled(id, enabled)
+	job, err := r.service.SetEnabled(request.ID, enabled)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return response.Response[CronJobResponse]{}, apperrors.NotFound("定时任务不存在")
 	}
@@ -105,11 +105,11 @@ func (r *Resource) SetEnabled(ctx context.Context, id uint, enabled bool) (respo
 }
 
 // Run 立即执行定时任务。
-func (r *Resource) Run(ctx context.Context, id uint) (response.Response[CronRunResponse], error) {
-	if id == 0 {
+func (r *Resource) Run(ctx context.Context, request *CronJobRequest) (response.Response[CronRunResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[CronRunResponse]{}, apperrors.BadRequest("无效的编号")
 	}
-	row, err := r.service.Run(id, CronTriggerManual)
+	row, err := r.service.Run(request.ID, CronTriggerManual)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return response.Response[CronRunResponse]{}, apperrors.NotFound("定时任务不存在")
 	}
@@ -158,9 +158,9 @@ func (r *Resource) SearchRuns(ctx context.Context, search *CronRunSearch) (respo
 }
 
 // Preview 预览 cron 表达式。
-func (r *Resource) Preview(ctx context.Context, request *CronPreviewRequest) (response.Response[Preview], error) {
+func (r *Resource) Preview(ctx context.Context, request *CronPreviewRequest) (response.Response[CronPreviewResponse], error) {
 	if request == nil {
-		return response.Response[Preview]{}, apperrors.BadRequest("请求格式不正确")
+		return response.Response[CronPreviewResponse]{}, apperrors.BadRequest("请求格式不正确")
 	}
 	expr := strings.TrimSpace(request.Expr)
 	count := request.Count
@@ -170,7 +170,7 @@ func (r *Resource) Preview(ctx context.Context, request *CronPreviewRequest) (re
 	loc := r.settings.Location()
 	view, err := BuildPreview(expr, loc.String(), time.Now().In(loc), count)
 	if err != nil {
-		return response.Response[Preview]{}, apperrors.BadRequest(err.Error())
+		return response.Response[CronPreviewResponse]{}, apperrors.BadRequest(err.Error())
 	}
 	return response.OK(view), nil
 }

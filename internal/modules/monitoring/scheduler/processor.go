@@ -29,10 +29,10 @@ type Processor struct {
 	alerts   *alert.Manager
 	metrics  *metric.Aggregator
 	settings *settings.Store
-	mail     *mailer.Service
+	mail     *mailer.Dispatcher
 }
 
-func NewProcessor(db *gorm.DB, checkers *checker.Registry, engine *state.Engine, alerts *alert.Manager, metrics *metric.Aggregator, store *settings.Store, mail *mailer.Service) *Processor {
+func NewProcessor(db *gorm.DB, checkers *checker.Registry, engine *state.Engine, alerts *alert.Manager, metrics *metric.Aggregator, store *settings.Store, mail *mailer.Dispatcher) *Processor {
 	return &Processor{db: db, checkers: checkers, engine: engine, alerts: alerts, metrics: metrics, settings: store, mail: mail}
 }
 

@@ -41,7 +41,11 @@ func (r *Repository) Search(ctx context.Context, search *CronJobSearch) (respons
 }
 
 // One 按 ID 读取定时任务。
-func (r *Repository) One(ctx context.Context, id uint) (response.Response[CronJobResponse], error) {
+func (r *Repository) One(ctx context.Context, request *CronJobRequest) (response.Response[CronJobResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[CronJobResponse]{}, errors.BadRequest("无效的编号")
+	}
+	id := request.ID
 	var job CronJob
 	if err := r.db.WithContext(ctx).First(&job, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -53,8 +57,7 @@ func (r *Repository) One(ctx context.Context, id uint) (response.Response[CronJo
 	return response.OK(job), nil
 }
 
-// Create 创建定时任务。
-func (r *Repository) Create(ctx context.Context, job *CronJob) (response.Response[CronJobResponse], error) {
+func (r *Repository) insert(ctx context.Context, job *CronJob) (response.Response[CronJobResponse], error) {
 	if err := r.db.WithContext(ctx).Create(job).Error; err != nil {
 		if isUnique(err) {
 			return response.Response[CronJobResponse]{}, errors.BadRequest("名称已存在")
@@ -65,8 +68,7 @@ func (r *Repository) Create(ctx context.Context, job *CronJob) (response.Respons
 	return response.OK(*job), nil
 }
 
-// Update 保存定时任务修改。
-func (r *Repository) Update(ctx context.Context, job *CronJob) (response.Response[CronJobResponse], error) {
+func (r *Repository) save(ctx context.Context, job *CronJob) (response.Response[CronJobResponse], error) {
 	if err := r.db.WithContext(ctx).Save(job).Error; err != nil {
 		if isUnique(err) {
 			return response.Response[CronJobResponse]{}, errors.BadRequest("名称已存在")
@@ -78,7 +80,11 @@ func (r *Repository) Update(ctx context.Context, job *CronJob) (response.Respons
 }
 
 // Delete 删除定时任务及其执行记录，一次事务完成。
-func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[CronJobOKResponse], error) {
+func (r *Repository) Delete(ctx context.Context, request *CronJobRequest) (response.Response[CronJobOKResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[CronJobOKResponse]{}, errors.BadRequest("无效的编号")
+	}
+	id := request.ID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var job CronJob
 		if err := tx.First(&job, id).Error; err != nil {
@@ -135,8 +141,7 @@ func (r *Repository) SearchRuns(ctx context.Context, search *CronRunSearch) (res
 	return response.Page(items, total, search.Page, search.PageSize), nil
 }
 
-// OneEntity 按 ID 读取实体，供修改流程复用。
-func (r *Repository) OneEntity(ctx context.Context, id uint) (*CronJob, error) {
+func (r *Repository) oneEntity(ctx context.Context, id uint) (*CronJob, error) {
 	var job CronJob
 	if err := r.db.WithContext(ctx).First(&job, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {

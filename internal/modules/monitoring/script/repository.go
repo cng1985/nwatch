@@ -19,13 +19,11 @@ func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
 }
 
-// Create 保存一次执行记录。
-func (r *Repository) Create(ctx context.Context, row *shared.ScriptRun) error {
+func (r *Repository) insert(ctx context.Context, row *shared.ScriptRun) error {
 	return r.db.WithContext(ctx).Create(row).Error
 }
 
-// Prune 清理过量的历史执行记录。
-func (r *Repository) Prune(ctx context.Context) {
+func (r *Repository) prune(ctx context.Context) {
 	checker.PruneScriptRuns(r.db.WithContext(ctx))
 }
 
@@ -52,7 +50,11 @@ func (r *Repository) Search(ctx context.Context, search *ScriptRunSearch) (respo
 }
 
 // One 按 ID 读取执行记录。
-func (r *Repository) One(ctx context.Context, id uint) (response.Response[ScriptRunResponse], error) {
+func (r *Repository) One(ctx context.Context, request *ScriptRunOneRequest) (response.Response[ScriptRunResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[ScriptRunResponse]{}, errors.BadRequest("无效的编号")
+	}
+	id := request.ID
 	var row shared.ScriptRun
 	if err := r.db.WithContext(ctx).First(&row, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {

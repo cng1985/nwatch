@@ -2,7 +2,6 @@ package shell
 
 import (
 	"github.com/cng1985/nwatch/internal/platform/config"
-	"github.com/cng1985/nwatch/internal/platform/routing"
 	"go.uber.org/fx"
 )
 
@@ -12,8 +11,9 @@ var Module = fx.Module("shell",
 		newHub,
 		NewRepository,
 		NewResource,
-		fx.Annotate(NewController, fx.As(new(routing.Registrar)), fx.ResultTags(`group:"registrars"`)),
+		NewController,
 	),
+	fx.Invoke(RegisterRoutes),
 	fx.Invoke(func(*Hub) {}),
 )
 

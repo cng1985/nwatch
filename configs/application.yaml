@@ -13,21 +13,30 @@ server:
   idle_timeout: 60s
   max_header_bytes: 1048576
   shutdown_timeout: 30s
+  request_timeout: 30s
+  sse_timeout: 15m
+  # 导入表格需要大于规范普通 JSON 的 2MB，见 docs/decisions.md。
+  max_body_bytes: 16777216
   trusted_proxies: []
 
 database:
   enabled: true
   driver: sqlite
-  # sqlite 相对 path 相对 data-dir。
+  # database.path 仍作为兼容别名；标准位置是 database.sqlite.path，相对 data-dir。
   path: app.db
   max_open_conns: 8
   max_idle_conns: 4
   conn_max_lifetime: 1h
   batch_size: 100
   sqlite:
+    path: app.db
     foreign_keys: true
     busy_timeout: 5s
     journal_mode: WAL
+
+auth:
+  enabled: true
+  session_ttl: 24h
 
 scheduler:
   worker_count: 20

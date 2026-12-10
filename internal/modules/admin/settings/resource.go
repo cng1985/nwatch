@@ -20,16 +20,19 @@ import (
 type Resource struct {
 	cfg   *config.Config
 	store *settings.Store
-	mail  *mailer.Service
-	cron  *cronjob.Service
+	mail  *mailer.Dispatcher
+	cron  *cronjob.Runner
 }
 
-func NewResource(cfg *config.Config, store *settings.Store, mail *mailer.Service, cron *cronjob.Service) *Resource {
+func NewResource(cfg *config.Config, store *settings.Store, mail *mailer.Dispatcher, cron *cronjob.Runner) *Resource {
 	return &Resource{cfg: cfg, store: store, mail: mail, cron: cron}
 }
 
 // Get 返回系统设置视图。
-func (r *Resource) Get(ctx context.Context) (response.Response[SettingsResponse], error) {
+func (r *Resource) Get(ctx context.Context, search *SettingsSearch) (response.Response[SettingsResponse], error) {
+	if search == nil {
+		return response.Response[SettingsResponse]{}, apperrors.BadRequest("请求格式不正确")
+	}
 	return response.OK(r.view()), nil
 }
 

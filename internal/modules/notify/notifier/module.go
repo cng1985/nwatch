@@ -1,7 +1,6 @@
 package notifier
 
 import (
-	"github.com/cng1985/nwatch/internal/platform/routing"
 	"go.uber.org/fx"
 )
 
@@ -15,6 +14,7 @@ var Module = fx.Module("notifier",
 		NewRegistry,
 		NewRepository,
 		NewResource,
-		fx.Annotate(NewController, fx.As(new(routing.Registrar)), fx.ResultTags(`group:"registrars"`)),
+		NewController,
 	),
+	fx.Invoke(RegisterRoutes),
 )

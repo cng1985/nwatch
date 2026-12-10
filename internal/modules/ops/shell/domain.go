@@ -1,5 +1,11 @@
 package shell
 
+// ShellInfoRequest 是终端能力查询参数。
+type ShellInfoRequest struct{}
+
+// ShellTicketRequest 是连接票据签发参数。用户名来自可信 Scope。
+type ShellTicketRequest struct{}
+
 // ShellCommandSearch 是终端命令审计分页查询参数。
 type ShellCommandSearch struct {
 	Username string `form:"username"`

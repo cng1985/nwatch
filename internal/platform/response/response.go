@@ -6,7 +6,6 @@ package response
 import (
 	"net/http"
 
-	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/gin-gonic/gin"
 )
 
@@ -46,13 +45,4 @@ func SuccessResponse[T any](c *gin.Context, data Response[T]) {
 // SuccessPage 直接输出分页结果。
 func SuccessPage[T any](c *gin.Context, data PageResponse[T]) {
 	c.JSON(http.StatusOK, data)
-}
-
-// HandleError 统一分类错误映射。原始错误细节写服务端日志，不拼接给客户端。
-func HandleError(c *gin.Context, err error) {
-	appErr := errors.From(err)
-	if appErr.Kind == errors.KindInternal {
-		c.Error(err) // gin.Context.Error 供日志中间件在请求边界统一记录一次。
-	}
-	c.JSON(http.StatusOK, gin.H{"code": appErr.Code, "msg": appErr.Message})
 }

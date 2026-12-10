@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
-import { api } from './api'
-import { isDemo } from './format'
+import { api } from '../api'
+import { isDemo } from '../format'
 
 export const session = reactive({
   username: '',

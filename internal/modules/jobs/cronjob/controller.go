@@ -1,6 +1,7 @@
 package cronjob
 
 import (
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"strconv"
 
 	"github.com/cng1985/nwatch/internal/platform/errors"
@@ -19,7 +20,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册定时任务路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/cron/preview", middleware.Permit("cron.read"), ctl.preview)
 	authed.GET("/cron-jobs", middleware.Permit("cron.read"), ctl.list)
 	authed.POST("/cron-jobs", middleware.Permit("cron.write"), ctl.create)
@@ -66,7 +67,7 @@ func (ctl *Controller) one(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := ctl.resource.One(c.Request.Context(), id)
+	result, err := ctl.resource.One(c.Request.Context(), &CronJobRequest{ID: id})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -98,7 +99,8 @@ func (ctl *Controller) update(c *gin.Context) {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
 	}
-	result, err := ctl.resource.Update(c.Request.Context(), id, &request)
+	request.ID = id
+	result, err := ctl.resource.Update(c.Request.Context(), &request)
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -111,7 +113,7 @@ func (ctl *Controller) remove(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := ctl.resource.Delete(c.Request.Context(), id)
+	result, err := ctl.resource.Delete(c.Request.Context(), &CronJobRequest{ID: id})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -127,22 +129,21 @@ func (ctl *Controller) setEnabled(c *gin.Context, enabled bool) {
 	if !ok {
 		return
 	}
+	request := &CronJobRequest{ID: id}
 	var (
-		result interface{}
+		result response.Response[CronJobResponse]
 		err    error
 	)
 	if enabled {
-		r, e := ctl.resource.Enable(c.Request.Context(), id)
-		result, err = r, e
+		result, err = ctl.resource.Enable(c.Request.Context(), request)
 	} else {
-		r, e := ctl.resource.Disable(c.Request.Context(), id)
-		result, err = r, e
+		result, err = ctl.resource.Disable(c.Request.Context(), request)
 	}
 	if err != nil {
 		response.HandleError(c, err)
 		return
 	}
-	c.JSON(200, result)
+	response.SuccessResponse(c, result)
 }
 
 func (ctl *Controller) run(c *gin.Context) {
@@ -150,7 +151,7 @@ func (ctl *Controller) run(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := ctl.resource.Run(c.Request.Context(), id)
+	result, err := ctl.resource.Run(c.Request.Context(), &CronJobRequest{ID: id})
 	if err != nil {
 		response.HandleError(c, err)
 		return

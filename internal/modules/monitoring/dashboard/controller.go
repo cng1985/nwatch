@@ -4,6 +4,7 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/middleware"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,7 +18,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册总览路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/dashboard", middleware.Permit("dashboard.read"), ctl.summary)
 }
 

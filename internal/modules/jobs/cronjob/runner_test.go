@@ -113,7 +113,7 @@ func TestDisabledJobIsNotClaimed(t *testing.T) {
 	}
 }
 
-func testService(t *testing.T) (*Service, *gorm.DB) {
+func testService(t *testing.T) (*Runner, *gorm.DB) {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Database.Path = filepath.Join(t.TempDir(), "cron.db")

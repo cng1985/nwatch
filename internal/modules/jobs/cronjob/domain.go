@@ -43,3 +43,6 @@ type CronPreviewRequest struct {
 	Expr  string `form:"expr"`
 	Count int    `form:"count"`
 }
+
+// CronPreviewResponse 是 cron 表达式预览结果。
+type CronPreviewResponse = Preview

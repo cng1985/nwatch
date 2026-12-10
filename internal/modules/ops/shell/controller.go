@@ -2,6 +2,7 @@ package shell
 
 import (
 	"encoding/json"
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -35,7 +36,7 @@ var shellUpgrader = websocket.Upgrader{
 }
 
 // RegisterRoutes 注册终端路由。WebSocket 走票据认证，注册在公开路由组。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/shell", middleware.Permit("shell.use"), ctl.info)
 	authed.GET("/shell/commands", ctl.commands)
 	authed.POST("/shell/ticket", middleware.Permit("shell.use"), ctl.ticket)
@@ -43,7 +44,7 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 }
 
 func (ctl *Controller) info(c *gin.Context) {
-	result, err := ctl.resource.Info(c.Request.Context())
+	result, err := ctl.resource.Info(c.Request.Context(), &ShellInfoRequest{})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -72,12 +73,7 @@ func (ctl *Controller) commands(c *gin.Context) {
 }
 
 func (ctl *Controller) ticket(c *gin.Context) {
-	principal := middleware.PrincipalOf(c)
-	username := ""
-	if principal != nil {
-		username = principal.Username
-	}
-	result, err := ctl.resource.IssueTicket(c.Request.Context(), username)
+	result, err := ctl.resource.IssueTicket(c.Request.Context(), &ShellTicketRequest{})
 	if err != nil {
 		response.HandleError(c, err)
 		return

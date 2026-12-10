@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-type Service struct {
+type Dispatcher struct {
 	db             *gorm.DB
 	settings       *settings.Store
 	mu             sync.Mutex
@@ -33,8 +33,8 @@ type queued struct {
 	next     time.Time
 }
 
-func New(db *gorm.DB, store *settings.Store, lc fx.Lifecycle) *Service {
-	s := &Service{
+func New(db *gorm.DB, store *settings.Store, lc fx.Lifecycle) *Dispatcher {
+	s := &Dispatcher{
 		db:             db,
 		settings:       store,
 		queue:          map[string]*queued{},
@@ -59,7 +59,7 @@ func New(db *gorm.DB, store *settings.Store, lc fx.Lifecycle) *Service {
 	return s
 }
 
-func (s *Service) Start() {
+func (s *Dispatcher) Start() {
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
@@ -70,7 +70,7 @@ func (s *Service) Start() {
 	go s.loop()
 }
 
-func (s *Service) Stop(ctx context.Context) {
+func (s *Dispatcher) Stop(ctx context.Context) {
 	s.once.Do(func() { close(s.stop) })
 	s.mu.Lock()
 	running := s.running
@@ -86,7 +86,7 @@ func (s *Service) Stop(ctx context.Context) {
 }
 
 // Notify 发送一封告警邮件。发送失败时会一直重试，直到成功或服务恢复。
-func (s *Service) Notify(ctx context.Context, n Notice) {
+func (s *Dispatcher) Notify(ctx context.Context, n Notice) {
 	if s == nil {
 		return
 	}
@@ -127,7 +127,7 @@ func (s *Service) Notify(ctx context.Context, n Notice) {
 	slog.Warn("邮件发送失败，将持续重试", "monitor", n.Event.MonitorName, "event", n.Event.EventType, "err", err.Error())
 }
 
-func (s *Service) SendTest(ctx context.Context, cfg Config) error {
+func (s *Dispatcher) SendTest(ctx context.Context, cfg Config) error {
 	cfg = Normalize(cfg)
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -149,14 +149,14 @@ func (s *Service) SendTest(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-func (s *Service) deliver(ctx context.Context, cfg Config, n Notice) error {
+func (s *Dispatcher) deliver(ctx context.Context, cfg Config, n Notice) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	subject, body := Format(n, s.settings.Location())
 	return Send(ctx, cfg, subject, body)
 }
 
-func (s *Service) current() (Config, bool) {
+func (s *Dispatcher) current() (Config, bool) {
 	raw := s.settings.SMTP()
 	cfg := Normalize(Config{
 		Enabled:    raw.Enabled,
@@ -174,7 +174,7 @@ func (s *Service) current() (Config, bool) {
 	return cfg, true
 }
 
-func (s *Service) loop() {
+func (s *Dispatcher) loop() {
 	defer close(s.done)
 	interval := time.Second
 	if s.initialBackoff > 0 && s.initialBackoff < interval {
@@ -200,7 +200,7 @@ type job struct {
 	notice Notice
 }
 
-func (s *Service) drain() {
+func (s *Dispatcher) drain() {
 	s.mu.Lock()
 	now := time.Now()
 	var jobs []job
@@ -243,7 +243,7 @@ func (s *Service) drain() {
 	}
 }
 
-func (s *Service) enqueue(n Notice, attempts int) {
+func (s *Dispatcher) enqueue(n Notice, attempts int) {
 	s.mu.Lock()
 	if isRecovery(n.Event.EventType) {
 		s.dropLocked(failKey(n))
@@ -271,7 +271,7 @@ func (s *Service) enqueue(n Notice, attempts int) {
 	s.kick()
 }
 
-func (s *Service) ack(n Notice) {
+func (s *Dispatcher) ack(n Notice) {
 	s.mu.Lock()
 	s.dropLocked(noticeKey(n))
 	if isRecovery(n.Event.EventType) {
@@ -280,27 +280,27 @@ func (s *Service) ack(n Notice) {
 	s.mu.Unlock()
 }
 
-func (s *Service) drop(key string) {
+func (s *Dispatcher) drop(key string) {
 	s.mu.Lock()
 	s.dropLocked(key)
 	s.mu.Unlock()
 }
 
-func (s *Service) dropLocked(key string) {
+func (s *Dispatcher) dropLocked(key string) {
 	if item, ok := s.queue[key]; ok {
 		item.gen++
 		delete(s.queue, key)
 	}
 }
 
-func (s *Service) kick() {
+func (s *Dispatcher) kick() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
 }
 
-func (s *Service) backoff(failures int) time.Duration {
+func (s *Dispatcher) backoff(failures int) time.Duration {
 	base := s.initialBackoff
 	if base <= 0 {
 		base = 2 * time.Second
@@ -353,7 +353,7 @@ func itoa(id uint) string {
 	return string(buf[i:])
 }
 
-func (s *Service) writeLog(n Notice, ok bool, errMsg string) {
+func (s *Dispatcher) writeLog(n Notice, ok bool, errMsg string) {
 	if s.db == nil {
 		return
 	}

@@ -19,8 +19,7 @@ func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
 }
 
-// Record 保存一条终端命令审计记录。
-func (r *Repository) Record(ctx context.Context, username, remote, sessionID, command string) error {
+func (r *Repository) record(ctx context.Context, username, remote, sessionID, command string) error {
 	row := ShellCommand{
 		Username:  username,
 		Remote:    remote,
@@ -58,7 +57,7 @@ func (r *Repository) Search(ctx context.Context, search *ShellCommandSearch) (re
 
 // RecordCommand 是 Hub 的命令记录回调。失败仅记日志，不影响会话。
 func (r *Repository) RecordCommand(username, remote, sessionID, command string) {
-	if err := r.Record(context.Background(), username, remote, sessionID, command); err != nil {
+	if err := r.record(context.Background(), username, remote, sessionID, command); err != nil {
 		slog.Error("记录终端命令失败", "err", err.Error(), "user", username, "session", sessionID)
 	}
 }

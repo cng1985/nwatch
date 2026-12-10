@@ -4,6 +4,7 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/middleware"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,7 +18,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册 Kubernetes 路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/kubernetes/namespaces", middleware.Permit("kube.read"), ctl.namespaces)
 	authed.GET("/kubernetes/resources", middleware.Permit("kube.read"), ctl.list)
 	authed.POST("/kubernetes/pods/:namespace/:name/delete", middleware.Permit("kube.write"), ctl.deletePod)
@@ -27,7 +28,7 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 }
 
 func (ctl *Controller) namespaces(c *gin.Context) {
-	result, err := ctl.resource.Namespaces(c.Request.Context())
+	result, err := ctl.resource.Namespaces(c.Request.Context(), &KubeNamespaceSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return

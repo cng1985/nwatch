@@ -23,7 +23,7 @@ internal/
     ├── response/      泛型结果与 Gin 直接输出函数
     ├── errors/        错误分类、应用码与公开消息
     ├── middleware/    认证、授权、恢复、请求标识与请求体限制
-    ├── routing/       公共路由注册契约
+    ├── routing/       公开/认证路由组类型
     ├── server/        Gin 引擎、健康端点与 HTTP 生命周期
     ├── logging/       结构化日志与可查询日志存储
     ├── auth/          身份、会话、角色和权限（含用户/角色实体）
@@ -31,7 +31,7 @@ internal/
     ├── httpreq/       受控 HTTP 请求体构造
     └── version/       版本信息
 configs/                application.yaml、application-dev.yaml、application-pro.yaml
-web/                    Vue 前端源码 + dist 构建产物 + embed.go/static.go/module.go
+web/                    Vue 前端：src/api、router、layouts、stores、views、assets；dist 与 embed.go/static.go/module.go
 scripts/                build-platforms.cmd、build-platforms.ps1、install-linux.sh
 tests/                  跨模块集成测试与测试装配
 docs/                   本文档集
@@ -39,7 +39,8 @@ docs/                   本文档集
 
 ## 依赖规则
 
-- 调用链：Controller → Resource → Repository（有数据库时）→ 数据库；无数据库时 Resource 调用适配器（Manager/Client/Processor）。
+- 调用链：Controller → Resource → Repository（有数据库时）→ 数据库；无数据库时 Resource 调用适配器（Manager/Runner/Dispatcher/Processor）。
+- 每个暴露 HTTP 的叶子模块在 controller.go 定义包级 RegisterRoutes，并在 module.go 里 fx.Invoke。平台注入 PublicRoutes 与 AuthedRoutes，server 不导入业务 Controller。
 - app 是组合根；platform 不导入业务模块；分组根只组合子模块；子模块不反向导入父分组包。
 - monitoring/shared 只在 monitoring 分组内使用；跨分组共享走 platform。
 - 通知域（notifier）不依赖监控域实体：告警事件在 monitoring/alert/convert.go 转换为通知域 Event 视图。

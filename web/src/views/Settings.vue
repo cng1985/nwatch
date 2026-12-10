@@ -71,7 +71,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, download } from '../api'
 import { isDemo } from '../format'
-import { can } from '../session'
+import { can } from '../stores/session'
 const form = reactive({ timezone: 'Asia/Shanghai', defaultInterval: 60, defaultTimeout: 5, checkRetentionDays: 7, eventRetentionDays: 365, metricRetentionDays: 90, hourMetricRetentionDays: 730, workerCount: 20, version: '1.0.0' })
 const mail = reactive({ enabled: false, host: '', port: 587, username: '', password: '', passwordSet: false, from: '', to: '', encryption: 'starttls' })
 const password = reactive({ oldPassword: '', newPassword: '' })

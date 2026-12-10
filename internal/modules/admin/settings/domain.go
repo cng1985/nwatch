@@ -6,6 +6,9 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/settings"
 )
 
+// SettingsSearch 是系统设置查询参数。
+type SettingsSearch struct{}
+
 // SettingsRequest 是系统设置修改参数。
 type SettingsRequest struct {
 	Timezone                string `json:"timezone"`

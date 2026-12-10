@@ -16,6 +16,7 @@ go test ./...     # 全量测试
 - 覆盖顺序：基础 < profile < 环境变量（APP_*，NMONITOR_* 为已登记别名）< 命令行。
 - 启动定位参数：--base-dir/APP_BASE_DIR、--config-dir/APP_CONFIG_DIR、--data-dir/APP_DATA_DIR、--profile/APP_PROFILE。
 - 生产凭据不写入配置文件；用 deploy/nwatch.env.example 建立环境文件。
+- SQLite 路径使用 `database.sqlite.path`（相对 data-dir）。`database.path` 仍可作为别名。会话时长默认 `security.jwt_ttl=24h`，`APP_AUTH_SESSION_TTL` 会覆盖它。
 
 ## 发布打包（Windows 入口 / 跨平台目标）
 

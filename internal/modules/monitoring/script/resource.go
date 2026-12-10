@@ -31,10 +31,10 @@ func (r *Resource) Run(ctx context.Context, request *ScriptRunRequest) (response
 	defer cancel()
 	out := checker.Execute(runCtx, request.Command, request.WorkDir, timeout)
 	row := out.Model(trimSpace(request.Name), trimSpace(request.Command), trimSpace(request.WorkDir), nil)
-	if err := r.repo.Create(ctx, &row); err != nil {
+	if err := r.repo.insert(ctx, &row); err != nil {
 		return response.Response[ScriptRunResponse]{}, errors.Internal("保存执行记录失败")
 	}
-	r.repo.Prune(ctx)
+	r.repo.prune(ctx)
 	return response.OK(row), nil
 }
 
@@ -60,5 +60,5 @@ func (r *Resource) One(ctx context.Context, request *ScriptRunOneRequest) (respo
 	if request == nil || request.ID == 0 {
 		return response.Response[ScriptRunResponse]{}, errors.BadRequest("无效的编号")
 	}
-	return r.repo.One(ctx, request.ID)
+	return r.repo.One(ctx, request)
 }

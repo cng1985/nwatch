@@ -63,7 +63,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { clock, isDemo } from '../format'
 
 const form = reactive({ name: '', command: '', workDir: '', timeout: 10 })

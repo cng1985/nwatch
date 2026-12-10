@@ -11,8 +11,10 @@ import (
 	"unicode/utf8"
 )
 
-// CronJobRequest 是创建或更新定时任务的请求。
+// CronJobRequest 是创建、修改、启停、立即执行和单条查询的请求。
+// ID 由路径填入，创建时不接受客户端指定主键。
 type CronJobRequest struct {
+	ID          uint              `json:"-"`
 	Name        string            `json:"name"`
 	Cron        string            `json:"cron"`
 	Kind        string            `json:"kind"`

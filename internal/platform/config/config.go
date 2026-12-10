@@ -15,6 +15,7 @@ type Config struct {
 	App        AppConfig        `yaml:"app"`
 	Server     ServerConfig     `yaml:"server"`
 	Database   DatabaseConfig   `yaml:"database"`
+	Auth       AuthConfig       `yaml:"auth"`
 	Scheduler  SchedulerConfig  `yaml:"scheduler"`
 	Monitor    MonitorConfig    `yaml:"monitor"`
 	History    HistoryConfig    `yaml:"history"`
@@ -44,7 +45,16 @@ type ServerConfig struct {
 	IdleTimeout       time.Duration `yaml:"idle_timeout"`
 	MaxHeaderBytes    int           `yaml:"max_header_bytes"`
 	ShutdownTimeout   time.Duration `yaml:"shutdown_timeout"`
+	RequestTimeout    time.Duration `yaml:"request_timeout"`
+	SSETimeout        time.Duration `yaml:"sse_timeout"`
+	MaxBodyBytes      int64         `yaml:"max_body_bytes"`
 	TrustedProxies    []string      `yaml:"trusted_proxies"`
+}
+
+// AuthConfig 是规范中的认证配置。会话时长与 security.jwt_ttl 对齐，见 docs/decisions.md。
+type AuthConfig struct {
+	Enabled    bool          `yaml:"enabled"`
+	SessionTTL time.Duration `yaml:"session_ttl"`
 }
 
 type DatabaseConfig struct {
@@ -61,6 +71,7 @@ type DatabaseConfig struct {
 
 // SQLiteConfig 逐连接落实外键、忙等待与日志模式。
 type SQLiteConfig struct {
+	Path        string        `yaml:"path"`
 	ForeignKeys bool          `yaml:"foreign_keys"`
 	BusyTimeout time.Duration `yaml:"busy_timeout"`
 	JournalMode string        `yaml:"journal_mode"`
@@ -150,6 +161,9 @@ func Default() *Config {
 			IdleTimeout:       60 * time.Second,
 			MaxHeaderBytes:    1 << 20,
 			ShutdownTimeout:   30 * time.Second,
+			RequestTimeout:    30 * time.Second,
+			SSETimeout:        15 * time.Minute,
+			MaxBodyBytes:      16 << 20, // 导入表格需要大于规范普通 JSON 的 2MB，见 decisions D5
 			TrustedProxies:    []string{},
 		},
 		Database: DatabaseConfig{
@@ -161,11 +175,13 @@ func Default() *Config {
 			ConnMaxLifetime: time.Hour,
 			BatchSize:       100,
 			SQLite: SQLiteConfig{
+				Path:        "app.db",
 				ForeignKeys: true,
 				BusyTimeout: 5 * time.Second,
 				JournalMode: "WAL",
 			},
 		},
+		Auth:      AuthConfig{Enabled: true, SessionTTL: 24 * time.Hour},
 		Scheduler: SchedulerConfig{WorkerCount: 20, ScanInterval: time.Second, QueueSize: 200},
 		Monitor:   MonitorConfig{DefaultTimeout: 5 * time.Second, DefaultInterval: 60 * time.Second},
 		History: HistoryConfig{
@@ -218,6 +234,15 @@ func (c *Config) Normalize() error {
 	if c.Server.ShutdownTimeout <= 0 {
 		c.Server.ShutdownTimeout = 30 * time.Second
 	}
+	if c.Server.RequestTimeout <= 0 {
+		c.Server.RequestTimeout = 30 * time.Second
+	}
+	if c.Server.SSETimeout <= 0 {
+		c.Server.SSETimeout = 15 * time.Minute
+	}
+	if c.Server.MaxBodyBytes <= 0 {
+		c.Server.MaxBodyBytes = 16 << 20
+	}
 	if c.Database.Driver == "" {
 		c.Database.Driver = "sqlite"
 	}
@@ -232,8 +257,14 @@ func (c *Config) Normalize() error {
 	if c.Database.Driver != "sqlite" && c.Database.DSN == "" {
 		return fmt.Errorf("网络数据库必须在 database.dsn 或 APP_DATABASE_DSN 提供连接串")
 	}
+	if c.Database.SQLite.Path == "" {
+		c.Database.SQLite.Path = c.Database.Path
+	}
+	if c.Database.SQLite.Path == "" {
+		c.Database.SQLite.Path = "app.db"
+	}
 	if c.Database.Path == "" {
-		c.Database.Path = "app.db"
+		c.Database.Path = c.Database.SQLite.Path
 	}
 	if c.Database.MaxOpenConns <= 0 {
 		if c.Database.Driver == "sqlite" {
@@ -299,8 +330,11 @@ func (c *Config) normalizeCommon() error {
 	if c.Security.Username == "" {
 		c.Security.Username = "admin"
 	}
+	if c.Auth.SessionTTL <= 0 {
+		c.Auth.SessionTTL = 24 * time.Hour
+	}
 	if c.Security.JWTTTL <= 0 {
-		c.Security.JWTTTL = 24 * time.Hour
+		c.Security.JWTTTL = c.Auth.SessionTTL
 	}
 	if c.Logging.Level == "" {
 		c.Logging.Level = "info"

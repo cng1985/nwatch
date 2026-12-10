@@ -2,6 +2,9 @@ package notifier
 
 import "time"
 
+// NotifierSearch 是通知渠道列表查询参数。
+type NotifierSearch struct{}
+
 // NotifierRequest 是通知渠道的创建与修改参数。
 type NotifierRequest struct {
 	ID         uint   `json:"id"`

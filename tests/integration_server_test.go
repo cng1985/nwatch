@@ -33,7 +33,6 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/auth"
 	"github.com/cng1985/nwatch/internal/platform/config"
 	"github.com/cng1985/nwatch/internal/platform/logging"
-	"github.com/cng1985/nwatch/internal/platform/routing"
 	"github.com/cng1985/nwatch/internal/platform/server"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"github.com/cng1985/nwatch/tests/harness"
@@ -52,9 +51,9 @@ type testServer struct {
 	logs      *logging.Store
 	collector *host.Collector
 	alerts    *alert.Manager
-	mail      *mailer.Service
+	mail      *mailer.Dispatcher
 	pool      *scheduler.Pool
-	cron      *cronjob.Service
+	cron      *cronjob.Runner
 	shellHub  *shell.Hub
 	services  *service.Manager
 	docker    *docker.Manager
@@ -138,30 +137,24 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		kubeMgr = kube.NewWithRunner(kube.Options{Enabled: !opts.kubeDisabled, Context: "lab"}, opts.kubeRunner)
 	}
 
-	registrars := []routing.Registrar{
-		access.NewController(access.NewResource(cfg, tokens, store)),
-		monitor.NewController(monitor.NewResource(monitor.NewRepository(db), store, pool, processor)),
-		group.NewController(group.NewResource(group.NewRepository(db))),
-		dashboard.NewController(dashboard.NewResource(db)),
-		host.NewController(host.NewResource(collector, db)),
-		script.NewController(script.NewResource(script.NewRepository(db))),
-		notifier.NewController(notifier.NewResource(notifier.NewRepository(db), registry)),
-		cronjob.NewController(cronjob.NewResource(cronjob.NewRepository(db), cron, store)),
-		shell.NewController(shell.NewResource(shell.NewRepository(db), shellHub), shellHub),
-		service.NewController(service.NewResource(services)),
-		docker.NewController(docker.NewResource(dockerMgr)),
-		kube.NewController(kube.NewResource(kubeMgr)),
-		adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)),
-		adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)),
-		adminlogview.NewController(adminlogview.NewResource(db)),
-	}
+	engine, public, authed := server.NewEngine(cfg, tokens)
+	access.RegisterRoutes(access.NewController(access.NewResource(cfg, tokens, store)), public, authed)
+	monitor.RegisterRoutes(monitor.NewController(monitor.NewResource(monitor.NewRepository(db), store, pool, processor)), public, authed)
+	group.RegisterRoutes(group.NewController(group.NewResource(group.NewRepository(db))), public, authed)
+	dashboard.RegisterRoutes(dashboard.NewController(dashboard.NewResource(db)), public, authed)
+	host.RegisterRoutes(host.NewController(host.NewResource(collector, db)), public, authed)
+	script.RegisterRoutes(script.NewController(script.NewResource(script.NewRepository(db))), public, authed)
+	notifier.RegisterRoutes(notifier.NewController(notifier.NewResource(notifier.NewRepository(db), registry)), public, authed)
+	cronjob.RegisterRoutes(cronjob.NewController(cronjob.NewResource(cronjob.NewRepository(db), cron, store)), public, authed)
+	shell.RegisterRoutes(shell.NewController(shell.NewResource(shell.NewRepository(db), shellHub), shellHub), public, authed)
+	service.RegisterRoutes(service.NewController(service.NewResource(services)), public, authed)
+	docker.RegisterRoutes(docker.NewController(docker.NewResource(dockerMgr)), public, authed)
+	kube.RegisterRoutes(kube.NewController(kube.NewResource(kubeMgr)), public, authed)
+	adminsettings.RegisterRoutes(adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)), public, authed)
+	adminbackup.RegisterRoutes(adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)), public, authed)
+	adminlogview.RegisterRoutes(adminlogview.NewController(adminlogview.NewResource(db)), public, authed)
 
-	params := server.Params{}
-	params.Cfg = cfg
-	params.DB = db
-	params.Tokens = tokens
-	params.Registrars = registrars
-	srv := server.NewServer(params, nil)
+	srv := server.NewServer(server.Params{Cfg: cfg, DB: db, Engine: engine}, nil)
 	t.Cleanup(shellHub.Close)
 
 	return &testServer{

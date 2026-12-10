@@ -1,6 +1,7 @@
 package access
 
 import (
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"strconv"
 
 	"github.com/cng1985/nwatch/internal/platform/errors"
@@ -19,7 +20,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册访问控制路由。登录是公开路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	public.POST("/auth/login", ctl.login)
 	authed.GET("/auth/me", ctl.me)
 	authed.PUT("/account/password", ctl.changePassword)
@@ -50,7 +51,7 @@ func (ctl *Controller) login(c *gin.Context) {
 }
 
 func (ctl *Controller) me(c *gin.Context) {
-	result, err := ctl.resource.Me(c.Request.Context(), middleware.PrincipalOf(c))
+	result, err := ctl.resource.Me(c.Request.Context(), &SessionRequest{})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -73,7 +74,7 @@ func (ctl *Controller) changePassword(c *gin.Context) {
 }
 
 func (ctl *Controller) permissions(c *gin.Context) {
-	result, err := ctl.resource.ListPermissions(c.Request.Context())
+	result, err := ctl.resource.ListPermissions(c.Request.Context(), &PermissionSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -82,7 +83,7 @@ func (ctl *Controller) permissions(c *gin.Context) {
 }
 
 func (ctl *Controller) roles(c *gin.Context) {
-	result, err := ctl.resource.ListRoles(c.Request.Context())
+	result, err := ctl.resource.ListRoles(c.Request.Context(), &RoleSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -127,7 +128,7 @@ func (ctl *Controller) deleteRole(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := ctl.resource.DeleteRole(c.Request.Context(), id)
+	result, err := ctl.resource.DeleteRole(c.Request.Context(), &RoleRequest{ID: id})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -136,7 +137,7 @@ func (ctl *Controller) deleteRole(c *gin.Context) {
 }
 
 func (ctl *Controller) users(c *gin.Context) {
-	result, err := ctl.resource.ListUsers(c.Request.Context())
+	result, err := ctl.resource.ListUsers(c.Request.Context(), &UserSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return
@@ -181,7 +182,7 @@ func (ctl *Controller) deleteUser(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := ctl.resource.DeleteUser(c.Request.Context(), id)
+	result, err := ctl.resource.DeleteUser(c.Request.Context(), &UserRequest{ID: id})
 	if err != nil {
 		response.HandleError(c, err)
 		return

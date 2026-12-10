@@ -17,7 +17,7 @@ const workerSlots = 4
 var ErrBusy = errors.New("任务正在执行")
 
 // Service 每秒领取到期的定时任务，并在固定大小的工作池里执行。
-type Service struct {
+type Runner struct {
 	db       *gorm.DB
 	settings *settings.Store
 	interval time.Duration
@@ -30,12 +30,12 @@ type Service struct {
 	wg       sync.WaitGroup
 }
 
-func New(db *gorm.DB, store *settings.Store, interval time.Duration, lc fx.Lifecycle) *Service {
+func New(db *gorm.DB, store *settings.Store, interval time.Duration, lc fx.Lifecycle) *Runner {
 	if interval <= 0 {
 		interval = time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{
+	s := &Runner{
 		db:       db,
 		settings: store,
 		interval: interval,
@@ -59,9 +59,9 @@ func New(db *gorm.DB, store *settings.Store, interval time.Duration, lc fx.Lifec
 	return s
 }
 
-func (s *Service) Start() { go s.loop() }
+func (s *Runner) Start() { go s.loop() }
 
-func (s *Service) Stop() {
+func (s *Runner) Stop() {
 	s.stopOnce.Do(func() {
 		close(s.stop)
 		s.cancel()
@@ -78,7 +78,7 @@ func (s *Service) Stop() {
 	}
 }
 
-func (s *Service) Now() time.Time {
+func (s *Runner) Now() time.Time {
 	loc := time.Local
 	if s != nil && s.settings != nil {
 		loc = s.settings.Location()
@@ -86,12 +86,12 @@ func (s *Service) Now() time.Time {
 	return time.Now().In(loc)
 }
 
-func (s *Service) Busy(id uint) bool {
+func (s *Runner) Busy(id uint) bool {
 	_, ok := s.running.Load(id)
 	return ok
 }
 
-func (s *Service) loop() {
+func (s *Runner) loop() {
 	slog.Info("定时任务调度已启动", "interval", s.interval.String())
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
@@ -107,7 +107,7 @@ func (s *Service) loop() {
 	}
 }
 
-func (s *Service) scan() {
+func (s *Runner) scan() {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("定时任务扫描异常", "panic", r)
@@ -142,7 +142,7 @@ func (s *Service) scan() {
 	}
 }
 
-func (s *Service) deferNext(id uint, now time.Time) {
+func (s *Runner) deferNext(id uint, now time.Time) {
 	var job CronJob
 	if err := s.db.Select("id", "cron", "next_run_at").First(&job, id).Error; err != nil {
 		return
@@ -159,7 +159,7 @@ func (s *Service) deferNext(id uint, now time.Time) {
 		Update("next_run_at", next).Error
 }
 
-func (s *Service) launch(id uint) {
+func (s *Runner) launch(id uint) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -181,7 +181,7 @@ func (s *Service) launch(id uint) {
 }
 
 // Run 执行一次任务。调度触发和页面上的立即执行共用同一把锁，避免重叠。
-func (s *Service) Run(id uint, trigger string) (*CronRun, error) {
+func (s *Runner) Run(id uint, trigger string) (*CronRun, error) {
 	var job CronJob
 	if err := s.db.First(&job, id).Error; err != nil {
 		return nil, err
@@ -218,7 +218,7 @@ func (s *Service) Run(id uint, trigger string) (*CronRun, error) {
 	return &row, nil
 }
 
-func (s *Service) finish(job *CronJob, out outcome, status string) error {
+func (s *Runner) finish(job *CronJob, out outcome, status string) error {
 	message := out.Message
 	if status == CronSuccess && message == "" {
 		if line := firstLine(out.Stdout); line != "" {
@@ -275,7 +275,7 @@ func record(job *CronJob, out outcome, trigger string) CronRun {
 }
 
 // SetEnabled 启用时按当前时区重新计算下次执行，避免一打开就补跑已经过去的时间点。
-func (s *Service) SetEnabled(id uint, enabled bool) (CronJob, error) {
+func (s *Runner) SetEnabled(id uint, enabled bool) (CronJob, error) {
 	var job CronJob
 	if err := s.db.First(&job, id).Error; err != nil {
 		return job, err
@@ -298,7 +298,7 @@ func (s *Service) SetEnabled(id uint, enabled bool) (CronJob, error) {
 }
 
 // RescheduleAll 在时区变化后重算全部任务的下次执行时间。
-func (s *Service) RescheduleAll() error {
+func (s *Runner) RescheduleAll() error {
 	var jobs []CronJob
 	if err := s.db.Find(&jobs).Error; err != nil {
 		return err

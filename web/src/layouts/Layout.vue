@@ -45,12 +45,12 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Icon from './Icon.vue'
+import Icon from '../components/Icon.vue'
 import { api } from '../api'
 import { isDemo, todayLabel } from '../format'
 import { demoDashboard } from '../demo'
 import { navGroups } from '../nav'
-import { can, clearSession, loadSession, session } from '../session'
+import { can, clearSession, loadSession, session } from '../stores/session'
 
 const route = useRoute()
 const router = useRouter()

@@ -99,7 +99,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { isDemo } from '../format'
 
 const kind = ref('pods')

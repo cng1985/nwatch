@@ -4,6 +4,7 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/middleware"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,7 +18,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册系统设置路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/settings", middleware.Permit("settings.read"), ctl.get)
 	authed.PUT("/settings", middleware.Permit("settings.write"), ctl.update)
 	authed.PUT("/settings/mail", middleware.Permit("settings.write"), ctl.updateMail)
@@ -25,7 +26,7 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 }
 
 func (ctl *Controller) get(c *gin.Context) {
-	result, err := ctl.resource.Get(c.Request.Context())
+	result, err := ctl.resource.Get(c.Request.Context(), &SettingsSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return

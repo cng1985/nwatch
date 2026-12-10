@@ -77,3 +77,15 @@ type PermissionListResponse struct {
 type OKResponse struct {
 	OK bool `json:"ok"`
 }
+
+// SessionRequest 是当前会话查询参数。身份来自可信 Scope，不接受客户端提交的用户 ID。
+type SessionRequest struct{}
+
+// PermissionSearch 是权限目录查询参数。目录无筛选条件。
+type PermissionSearch struct{}
+
+// RoleSearch 是角色列表查询参数。
+type RoleSearch struct{}
+
+// UserSearch 是用户列表查询参数。
+type UserSearch struct{}

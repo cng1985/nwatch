@@ -1,6 +1,7 @@
 package script
 
 import (
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"strconv"
 
 	"github.com/cng1985/nwatch/internal/platform/errors"
@@ -19,7 +20,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册脚本执行路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/scripts/runs", middleware.Permit("script.read"), ctl.list)
 	authed.GET("/scripts/runs/:id", middleware.Permit("script.read"), ctl.one)
 	authed.POST("/scripts/run", middleware.Permit("script.write"), ctl.run)

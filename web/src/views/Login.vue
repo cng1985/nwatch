@@ -57,7 +57,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { api } from '../api'
-import { applySession } from '../session'
+import { applySession } from '../stores/session'
 
 const router = useRouter()
 const username = ref(localStorage.getItem('nmonitor_remember_user') || '')

@@ -1,7 +1,6 @@
 package host
 
 import (
-	"github.com/cng1985/nwatch/internal/platform/routing"
 	"go.uber.org/fx"
 )
 
@@ -11,7 +10,8 @@ var Module = fx.Module("host",
 		NewCollector,
 		NewSampler,
 		NewResource,
-		fx.Annotate(NewController, fx.As(new(routing.Registrar)), fx.ResultTags(`group:"registrars"`)),
+		NewController,
 	),
+	fx.Invoke(RegisterRoutes),
 	fx.Invoke(func(*Sampler) {}),
 )

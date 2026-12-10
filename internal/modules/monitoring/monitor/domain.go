@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/checker"
+	"github.com/cng1985/nwatch/internal/modules/monitoring/metric"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 )
 
@@ -41,6 +42,9 @@ type MonitorCheckResponse struct {
 	Events  []shared.AlertEvent `json:"events"`
 }
 
+// MonitorCheckSimple 是检测记录列表行。字段沿用分组内已发布的检测记录契约。
+type MonitorCheckSimple = shared.MonitorCheck
+
 // MonitorCheckSearch 是检测记录分页查询参数。
 type MonitorCheckSearch struct {
 	ID       uint `form:"-"`
@@ -59,11 +63,17 @@ type MonitorEventSearch struct {
 // EventSimple 是告警事件列表行。
 type EventSimple = shared.AlertEvent
 
+// MonitorMetricResponse 是监控指标汇总。
+type MonitorMetricResponse = metric.Summary
+
 // MonitorMetricSearch 是监控指标查询参数。
 type MonitorMetricSearch struct {
 	ID    uint   `form:"-"`
 	Range string `form:"range"`
 }
+
+// CertificateSearch 是证书列表查询参数。
+type CertificateSearch struct{}
 
 // CertificateSimple 是证书视图行（TLS 监控项的证书信息）。
 type CertificateSimple = shared.Monitor
@@ -81,6 +91,9 @@ type MonitorExportRequest struct {
 	Status   string `form:"status"`
 	GroupID  string `form:"groupId"`
 }
+
+// MonitorImportResponse 是表格导入结果。
+type MonitorImportResponse = ImportStats
 
 // MonitorImportRequest 是监控表格导入参数，内容由 Controller 提取。
 type MonitorImportRequest struct {

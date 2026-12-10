@@ -20,8 +20,11 @@ func NewResource(repo *Repository, registry *Registry) *Resource {
 }
 
 // List 列出全部通知渠道。
-func (r *Resource) List(ctx context.Context) (response.Response[NotifierListResponse], error) {
-	return r.repo.List(ctx)
+func (r *Resource) List(ctx context.Context, search *NotifierSearch) (response.Response[NotifierListResponse], error) {
+	if search == nil {
+		return response.Response[NotifierListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
+	return r.repo.List(ctx, search)
 }
 
 // Create 创建通知渠道。
@@ -33,7 +36,7 @@ func (r *Resource) Create(ctx context.Context, request *NotifierRequest) (respon
 	if err != nil {
 		return response.Response[NotifierResponse]{}, err
 	}
-	return r.repo.Create(ctx, n)
+	return r.repo.insert(ctx, n)
 }
 
 // Update 修改通知渠道。Webhook 与密钥提交打码值时保持原值。
@@ -41,7 +44,7 @@ func (r *Resource) Update(ctx context.Context, request *NotifierRequest) (respon
 	if request == nil || request.ID == 0 {
 		return response.Response[NotifierResponse]{}, errors.BadRequest("无效的编号")
 	}
-	current, err := r.repo.One(ctx, request.ID)
+	current, err := r.repo.find(ctx, request.ID)
 	if err != nil {
 		return response.Response[NotifierResponse]{}, err
 	}
@@ -49,7 +52,7 @@ func (r *Resource) Update(ctx context.Context, request *NotifierRequest) (respon
 	if err != nil {
 		return response.Response[NotifierResponse]{}, err
 	}
-	return r.repo.Update(ctx, n)
+	return r.repo.save(ctx, n)
 }
 
 // Delete 删除通知渠道。
@@ -57,7 +60,7 @@ func (r *Resource) Delete(ctx context.Context, request *NotifierTestRequest) (re
 	if request == nil || request.ID == 0 {
 		return response.Response[NotifierOKResponse]{}, errors.BadRequest("无效的编号")
 	}
-	return r.repo.Delete(ctx, request.ID)
+	return r.repo.Delete(ctx, request)
 }
 
 // Test 向指定渠道发送一条测试通知并记录日志。
@@ -65,7 +68,7 @@ func (r *Resource) Test(ctx context.Context, request *NotifierTestRequest) (resp
 	if request == nil || request.ID == 0 {
 		return response.Response[NotifierTestResponse]{}, errors.BadRequest("无效的编号")
 	}
-	n, err := r.repo.One(ctx, request.ID)
+	n, err := r.repo.find(ctx, request.ID)
 	if err != nil {
 		return response.Response[NotifierTestResponse]{}, err
 	}
@@ -117,7 +120,7 @@ func (r *Resource) writeTestLog(ctx context.Context, n *Notifier, ok bool, body,
 		}
 		return s
 	}
-	_ = r.repo.WriteLog(ctx, &NotificationLog{
+	_ = r.repo.writeLog(ctx, &NotificationLog{
 		NotifierID:   n.ID,
 		NotifierName: n.Name,
 		EventType:    "TEST",

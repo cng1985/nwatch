@@ -165,7 +165,7 @@ import HttpRequest from '../components/HttpRequest.vue'
 import Icon from '../components/Icon.vue'
 import { requestLabel } from '../components/httpRequest.js'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { clock, isDemo, relative } from '../format'
 
 const timeouts = [[10, '10 秒'], [30, '30 秒'], [60, '1 分钟'], [120, '2 分钟'], [300, '5 分钟'], [600, '10 分钟'], [1800, '30 分钟'], [3600, '1 小时']]

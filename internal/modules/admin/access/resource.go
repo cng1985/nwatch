@@ -49,9 +49,17 @@ func (r *Resource) Login(ctx context.Context, request *LoginRequest) (response.R
 	return response.OK(body), nil
 }
 
-// Me 返回当前登录用户信息。
-func (r *Resource) Me(ctx context.Context, principal *auth.Principal) (response.Response[SessionResponse], error) {
-	if principal == nil {
+// Me 返回当前登录用户信息。身份只从可信 Scope 读取，再按用户 ID 加载权限。
+func (r *Resource) Me(ctx context.Context, request *SessionRequest) (response.Response[SessionResponse], error) {
+	if request == nil {
+		return response.Response[SessionResponse]{}, errors.BadRequest("请求格式不正确")
+	}
+	scope := domain.FromContext(ctx)
+	if scope == nil || scope.ActorID == 0 {
+		return response.Response[SessionResponse]{}, errors.Unauthorized("未登录")
+	}
+	principal, err := r.users.PrincipalByID(scope.ActorID)
+	if err != nil {
 		return response.Response[SessionResponse]{}, errors.Unauthorized("未登录")
 	}
 	body := SessionResponse{
@@ -85,12 +93,18 @@ func (r *Resource) ChangePassword(ctx context.Context, request *ChangePasswordRe
 }
 
 // ListPermissions 返回权限目录。
-func (r *Resource) ListPermissions(ctx context.Context) (response.Response[PermissionListResponse], error) {
+func (r *Resource) ListPermissions(ctx context.Context, search *PermissionSearch) (response.Response[PermissionListResponse], error) {
+	if search == nil {
+		return response.Response[PermissionListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	return response.OK(PermissionListResponse{Items: auth.Catalog()}), nil
 }
 
 // ListRoles 列出全部角色。
-func (r *Resource) ListRoles(ctx context.Context) (response.Response[RoleListResponse], error) {
+func (r *Resource) ListRoles(ctx context.Context, search *RoleSearch) (response.Response[RoleListResponse], error) {
+	if search == nil {
+		return response.Response[RoleListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	roles, err := r.users.ListRoles()
 	if err != nil {
 		return response.Response[RoleListResponse]{}, errors.Internal("查询角色失败")
@@ -122,11 +136,11 @@ func (r *Resource) UpdateRole(ctx context.Context, request *RoleRequest) (respon
 }
 
 // DeleteRole 删除角色。
-func (r *Resource) DeleteRole(ctx context.Context, id uint) (response.Response[OKResponse], error) {
-	if id == 0 {
+func (r *Resource) DeleteRole(ctx context.Context, request *RoleRequest) (response.Response[OKResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[OKResponse]{}, errors.BadRequest("无效的编号")
 	}
-	if err := r.users.DeleteRole(id); err != nil {
+	if err := r.users.DeleteRole(request.ID); err != nil {
 		return response.Response[OKResponse]{}, accessError(err)
 	}
 	r.audit(ctx, "已删除角色", "")
@@ -134,7 +148,10 @@ func (r *Resource) DeleteRole(ctx context.Context, id uint) (response.Response[O
 }
 
 // ListUsers 列出全部用户。
-func (r *Resource) ListUsers(ctx context.Context) (response.Response[UserListResponse], error) {
+func (r *Resource) ListUsers(ctx context.Context, search *UserSearch) (response.Response[UserListResponse], error) {
+	if search == nil {
+		return response.Response[UserListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	users, err := r.users.ListUsers()
 	if err != nil {
 		return response.Response[UserListResponse]{}, errors.Internal("查询用户失败")
@@ -174,8 +191,8 @@ func (r *Resource) UpdateUser(ctx context.Context, request *UserRequest) (respon
 }
 
 // DeleteUser 删除用户。
-func (r *Resource) DeleteUser(ctx context.Context, id uint) (response.Response[OKResponse], error) {
-	if id == 0 {
+func (r *Resource) DeleteUser(ctx context.Context, request *UserRequest) (response.Response[OKResponse], error) {
+	if request == nil || request.ID == 0 {
 		return response.Response[OKResponse]{}, errors.BadRequest("无效的编号")
 	}
 	scope := domain.FromContext(ctx)
@@ -183,7 +200,7 @@ func (r *Resource) DeleteUser(ctx context.Context, id uint) (response.Response[O
 	if scope != nil {
 		actorID = scope.ActorID
 	}
-	if err := r.users.DeleteUser(actorID, id); err != nil {
+	if err := r.users.DeleteUser(actorID, request.ID); err != nil {
 		return response.Response[OKResponse]{}, accessError(err)
 	}
 	r.audit(ctx, "已删除用户", "")

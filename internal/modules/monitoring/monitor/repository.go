@@ -71,8 +71,7 @@ func (r *Repository) Search(ctx context.Context, search *MonitorSearch) (respons
 	return response.Page(rows, total, search.Page, search.PageSize), nil
 }
 
-// SearchForExport 查询导出用的监控集合，单次导出上限 10000 条。
-func (r *Repository) SearchForExport(ctx context.Context, search *MonitorSearch, limit int) ([]shared.Monitor, error) {
+func (r *Repository) searchForExport(ctx context.Context, search *MonitorSearch, limit int) ([]shared.Monitor, error) {
 	q := r.scope(ctx, search).Preload("Group").Preload("Notifiers")
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -88,8 +87,7 @@ func (r *Repository) SearchForExport(ctx context.Context, search *MonitorSearch,
 	return items, nil
 }
 
-// HTTPMonitorsForExport 查询导出用的网络请求监控集合。
-func (r *Repository) HTTPMonitorsForExport(ctx context.Context, search *RequestExportRequest, limit int) ([]shared.Monitor, error) {
+func (r *Repository) httpMonitorsForExport(ctx context.Context, search *RequestExportRequest, limit int) ([]shared.Monitor, error) {
 	q := r.db.WithContext(ctx).Model(&shared.Monitor{}).Where("type = ?", shared.TypeHTTP)
 	if kw := search.Keyword; kw != "" {
 		like := "%" + kw + "%"
@@ -116,7 +114,11 @@ func (r *Repository) HTTPMonitorsForExport(ctx context.Context, search *RequestE
 }
 
 // One 按 ID 读取监控详情。不存在返回分类 NotFound。
-func (r *Repository) One(ctx context.Context, id uint) (response.Response[MonitorResponse], error) {
+func (r *Repository) One(ctx context.Context, request *MonitorRequest) (response.Response[MonitorResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[MonitorResponse]{}, errors.BadRequest("无效的监控编号")
+	}
+	id := request.ID
 	var m shared.Monitor
 	if err := r.db.WithContext(ctx).Preload("Group").Preload("Notifiers").First(&m, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -154,7 +156,7 @@ func (r *Repository) Create(ctx context.Context, request *MonitorRequest) (respo
 	if err != nil {
 		return result, err
 	}
-	return r.One(ctx, created.ID)
+	return r.One(ctx, &MonitorRequest{ID: created.ID})
 }
 
 // Update 先读取已有实体，应用允许修改的字段后保存并整体替换通知绑定。
@@ -198,11 +200,15 @@ func (r *Repository) Update(ctx context.Context, request *MonitorRequest) (respo
 	if err != nil {
 		return result, err
 	}
-	return r.One(ctx, request.ID)
+	return r.One(ctx, request)
 }
 
 // Delete 删除监控项并级联清理检测记录、指标与绑定，一次事务完成。
-func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[MonitorOKResponse], error) {
+func (r *Repository) Delete(ctx context.Context, request *MonitorRequest) (response.Response[MonitorOKResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[MonitorOKResponse]{}, errors.BadRequest("无效的监控编号")
+	}
+	id := request.ID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var m shared.Monitor
 		if err := tx.First(&m, id).Error; err != nil {
@@ -228,8 +234,7 @@ func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[Mon
 	return response.OK(MonitorOKResponse{OK: true}), nil
 }
 
-// SetEnabled 启用或暂停监控项。
-func (r *Repository) SetEnabled(ctx context.Context, id uint, enabled bool) (response.Response[MonitorResponse], error) {
+func (r *Repository) setEnabled(ctx context.Context, id uint, enabled bool) (response.Response[MonitorResponse], error) {
 	var m shared.Monitor
 	if err := r.db.WithContext(ctx).First(&m, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -250,18 +255,18 @@ func (r *Repository) SetEnabled(ctx context.Context, id uint, enabled bool) (res
 	if err := r.db.WithContext(ctx).Model(&m).Updates(updates).Error; err != nil {
 		return response.Response[MonitorResponse]{}, err
 	}
-	return r.One(ctx, id)
+	return r.One(ctx, &MonitorRequest{ID: id})
 }
 
 // SearchChecks 分页查询检测记录。
-func (r *Repository) SearchChecks(ctx context.Context, search *MonitorCheckSearch) (response.PageResponse[shared.MonitorCheck], error) {
-	var result response.PageResponse[shared.MonitorCheck]
+func (r *Repository) SearchChecks(ctx context.Context, search *MonitorCheckSearch) (response.PageResponse[MonitorCheckSimple], error) {
+	var result response.PageResponse[MonitorCheckSimple]
 	q := r.db.WithContext(ctx).Model(&shared.MonitorCheck{}).Where("monitor_id = ?", search.ID)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return result, err
 	}
-	items := make([]shared.MonitorCheck, 0)
+	items := make([]MonitorCheckSimple, 0)
 	if err := q.Order("checked_at desc").Offset((search.Page - 1) * search.PageSize).Limit(search.PageSize).Find(&items).Error; err != nil {
 		return result, err
 	}
@@ -290,7 +295,10 @@ func (r *Repository) SearchEvents(ctx context.Context, search *MonitorEventSearc
 }
 
 // ListCertificates 按到期时间列出 TLS 监控的证书视图。
-func (r *Repository) ListCertificates(ctx context.Context) (response.Response[CertificateListResponse], error) {
+func (r *Repository) ListCertificates(ctx context.Context, search *CertificateSearch) (response.Response[CertificateListResponse], error) {
+	if search == nil {
+		return response.Response[CertificateListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	items := make([]CertificateSimple, 0)
 	err := r.db.WithContext(ctx).Where("type = ?", shared.TypeTLS).
 		Order("CASE WHEN cert_days_remaining IS NULL THEN 1 ELSE 0 END, cert_days_remaining ASC, id ASC").
@@ -302,19 +310,19 @@ func (r *Repository) ListCertificates(ctx context.Context) (response.Response[Ce
 }
 
 // ImportMonitors 导入监控表格。
-func (r *Repository) ImportMonitors(ctx context.Context, request *MonitorImportRequest) (response.Response[ImportStats], error) {
+func (r *Repository) ImportMonitors(ctx context.Context, request *MonitorImportRequest) (response.Response[MonitorImportResponse], error) {
 	stats, err := ImportMonitorsXLSX(r.db.WithContext(ctx), newByteReader(request.Data), request.DefaultInterval, request.DefaultTimeout)
 	if err != nil {
-		return response.Response[ImportStats]{}, importError(err)
+		return response.Response[MonitorImportResponse]{}, importError(err)
 	}
 	return response.OK(stats), nil
 }
 
 // ImportRequests 导入网络请求表格。
-func (r *Repository) ImportRequests(ctx context.Context, request *MonitorImportRequest) (response.Response[ImportStats], error) {
+func (r *Repository) ImportRequests(ctx context.Context, request *MonitorImportRequest) (response.Response[MonitorImportResponse], error) {
 	stats, err := ImportRequestsXLSX(r.db.WithContext(ctx), newByteReader(request.Data), request.DefaultInterval, request.DefaultTimeout)
 	if err != nil {
-		return response.Response[ImportStats]{}, importError(err)
+		return response.Response[MonitorImportResponse]{}, importError(err)
 	}
 	return response.OK(stats), nil
 }

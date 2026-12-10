@@ -63,7 +63,7 @@ func (r *Resource) One(ctx context.Context, request *MonitorRequest) (response.R
 	if request == nil || request.ID == 0 {
 		return response.Response[MonitorResponse]{}, errors.BadRequest("无效的监控编号")
 	}
-	return r.repo.One(ctx, request.ID)
+	return r.repo.One(ctx, request)
 }
 
 // Delete 删除监控项及其检测记录。
@@ -71,24 +71,24 @@ func (r *Resource) Delete(ctx context.Context, request *MonitorRequest) (respons
 	if request == nil || request.ID == 0 {
 		return response.Response[MonitorOKResponse]{}, errors.BadRequest("无效的监控编号")
 	}
-	return r.repo.Delete(ctx, request.ID)
+	return r.repo.Delete(ctx, request)
 }
 
 // Enable 启用监控项。
 func (r *Resource) Enable(ctx context.Context, request *MonitorRequest) (response.Response[MonitorResponse], error) {
-	return r.SetEnabled(ctx, request, true)
+	return r.setEnabled(ctx, request, true)
 }
 
 // Disable 暂停监控项。
 func (r *Resource) Disable(ctx context.Context, request *MonitorRequest) (response.Response[MonitorResponse], error) {
-	return r.SetEnabled(ctx, request, false)
+	return r.setEnabled(ctx, request, false)
 }
 
-func (r *Resource) SetEnabled(ctx context.Context, request *MonitorRequest, enabled bool) (response.Response[MonitorResponse], error) {
+func (r *Resource) setEnabled(ctx context.Context, request *MonitorRequest, enabled bool) (response.Response[MonitorResponse], error) {
 	if request == nil || request.ID == 0 {
 		return response.Response[MonitorResponse]{}, errors.BadRequest("无效的监控编号")
 	}
-	return r.repo.SetEnabled(ctx, request.ID, enabled)
+	return r.repo.setEnabled(ctx, request.ID, enabled)
 }
 
 // Check 手动执行一次检测。同一监控并发检测直接冲突返回。
@@ -122,12 +122,12 @@ func (r *Resource) Search(ctx context.Context, search *MonitorSearch) (response.
 }
 
 // SearchChecks 分页查询检测记录。
-func (r *Resource) SearchChecks(ctx context.Context, search *MonitorCheckSearch) (response.PageResponse[shared.MonitorCheck], error) {
+func (r *Resource) SearchChecks(ctx context.Context, search *MonitorCheckSearch) (response.PageResponse[MonitorCheckSimple], error) {
 	if search == nil || search.ID == 0 {
-		return response.PageResponse[shared.MonitorCheck]{}, errors.BadRequest("无效的监控编号")
+		return response.PageResponse[MonitorCheckSimple]{}, errors.BadRequest("无效的监控编号")
 	}
 	if err := normalizePage(&search.Page, &search.PageSize); err != nil {
-		return response.PageResponse[shared.MonitorCheck]{}, err
+		return response.PageResponse[MonitorCheckSimple]{}, err
 	}
 	return r.repo.SearchChecks(ctx, search)
 }
@@ -144,19 +144,22 @@ func (r *Resource) SearchEvents(ctx context.Context, search *MonitorEventSearch)
 }
 
 // ListCertificates 列出证书视图。
-func (r *Resource) ListCertificates(ctx context.Context) (response.Response[CertificateListResponse], error) {
-	return r.repo.ListCertificates(ctx)
+func (r *Resource) ListCertificates(ctx context.Context, search *CertificateSearch) (response.Response[CertificateListResponse], error) {
+	if search == nil {
+		return response.Response[CertificateListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
+	return r.repo.ListCertificates(ctx, search)
 }
 
 // MetricSummary 查询单个监控的指标汇总。
-func (r *Resource) MetricSummary(ctx context.Context, search *MonitorMetricSearch) (response.Response[metric.Summary], error) {
+func (r *Resource) MetricSummary(ctx context.Context, search *MonitorMetricSearch) (response.Response[MonitorMetricResponse], error) {
 	if search == nil || search.ID == 0 {
-		return response.Response[metric.Summary]{}, errors.BadRequest("无效的监控编号")
+		return response.Response[MonitorMetricResponse]{}, errors.BadRequest("无效的监控编号")
 	}
 	from, bucket := metricRange(search.Range)
 	sum, err := metric.Query(r.repo.db.WithContext(ctx), search.ID, from, bucket)
 	if err != nil {
-		return response.Response[metric.Summary]{}, err
+		return response.Response[MonitorMetricResponse]{}, err
 	}
 	return response.OK(sum), nil
 }
@@ -172,7 +175,7 @@ func (r *Resource) ExportMonitors(ctx context.Context, request *MonitorExportReq
 		return response.OK(MonitorExportResponse{Filename: "nmonitor-monitors-template.xlsx", Data: data}), nil
 	}
 	search := &MonitorSearch{Keyword: request.Keyword, Type: request.Type, Status: request.Status, GroupID: request.GroupID}
-	monitors, err := r.repo.SearchForExport(ctx, search, maxExportRows)
+	monitors, err := r.repo.searchForExport(ctx, search, maxExportRows)
 	if err != nil {
 		return response.Response[MonitorExportResponse]{}, err
 	}
@@ -203,7 +206,7 @@ func (r *Resource) ExportRequests(ctx context.Context, request *RequestExportReq
 		}
 		return response.OK(MonitorExportResponse{Filename: "nmonitor-requests-template.xlsx", Data: data}), nil
 	}
-	monitors, err := r.repo.HTTPMonitorsForExport(ctx, request, maxExportRows)
+	monitors, err := r.repo.httpMonitorsForExport(ctx, request, maxExportRows)
 	if err != nil {
 		return response.Response[MonitorExportResponse]{}, err
 	}
@@ -217,9 +220,9 @@ func (r *Resource) ExportRequests(ctx context.Context, request *RequestExportReq
 }
 
 // ImportMonitors 导入监控表格。
-func (r *Resource) ImportMonitors(ctx context.Context, request *MonitorImportRequest) (response.Response[ImportStats], error) {
+func (r *Resource) ImportMonitors(ctx context.Context, request *MonitorImportRequest) (response.Response[MonitorImportResponse], error) {
 	if request == nil || len(request.Data) == 0 {
-		return response.Response[ImportStats]{}, errors.BadRequest("请选择 xlsx 文件")
+		return response.Response[MonitorImportResponse]{}, errors.BadRequest("请选择 xlsx 文件")
 	}
 	defInterval, defTimeout := r.defaults()
 	request.DefaultInterval = defInterval
@@ -228,9 +231,9 @@ func (r *Resource) ImportMonitors(ctx context.Context, request *MonitorImportReq
 }
 
 // ImportRequests 导入网络请求表格。
-func (r *Resource) ImportRequests(ctx context.Context, request *MonitorImportRequest) (response.Response[ImportStats], error) {
+func (r *Resource) ImportRequests(ctx context.Context, request *MonitorImportRequest) (response.Response[MonitorImportResponse], error) {
 	if request == nil || len(request.Data) == 0 {
-		return response.Response[ImportStats]{}, errors.BadRequest("请选择 xlsx 文件")
+		return response.Response[MonitorImportResponse]{}, errors.BadRequest("请选择 xlsx 文件")
 	}
 	defInterval, defTimeout := r.defaults()
 	request.DefaultInterval = defInterval

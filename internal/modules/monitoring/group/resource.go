@@ -18,8 +18,11 @@ func NewResource(repo *Repository) *Resource {
 }
 
 // List 列出全部分组。
-func (r *Resource) List(ctx context.Context) (response.Response[GroupListResponse], error) {
-	return r.repo.List(ctx)
+func (r *Resource) List(ctx context.Context, search *GroupSearch) (response.Response[GroupListResponse], error) {
+	if search == nil {
+		return response.Response[GroupListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
+	return r.repo.List(ctx, search)
 }
 
 // Create 创建分组。
@@ -46,7 +49,7 @@ func (r *Resource) Delete(ctx context.Context, request *GroupRequest) (response.
 	if request == nil || request.ID == 0 {
 		return response.Response[GroupOKResponse]{}, errors.BadRequest("无效的分组编号")
 	}
-	return r.repo.Delete(ctx, request.ID)
+	return r.repo.Delete(ctx, request)
 }
 
 func validate(request *GroupRequest) error {

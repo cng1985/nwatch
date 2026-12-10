@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 
+	"github.com/cng1985/nwatch/internal/platform/domain"
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/response"
 )
@@ -19,13 +20,23 @@ func NewResource(repo *Repository, hub *Hub) *Resource {
 }
 
 // Info 返回终端能力信息。
-func (r *Resource) Info(ctx context.Context) (response.Response[ShellInfoResponse], error) {
+func (r *Resource) Info(ctx context.Context, request *ShellInfoRequest) (response.Response[ShellInfoResponse], error) {
+	if request == nil {
+		return response.Response[ShellInfoResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	return response.OK(r.hub.Info()), nil
 }
 
-// IssueTicket 为当前用户签发连接票据。
-func (r *Resource) IssueTicket(ctx context.Context, username string) (response.Response[ShellTicketResponse], error) {
-	token, err := r.hub.Issue(username)
+// IssueTicket 为当前用户签发连接票据。用户名只取可信 Scope，不接受客户端传入。
+func (r *Resource) IssueTicket(ctx context.Context, request *ShellTicketRequest) (response.Response[ShellTicketResponse], error) {
+	if request == nil {
+		return response.Response[ShellTicketResponse]{}, errors.BadRequest("请求格式不正确")
+	}
+	scope := domain.FromContext(ctx)
+	if scope == nil || scope.Username == "" {
+		return response.Response[ShellTicketResponse]{}, errors.Unauthorized("未登录")
+	}
+	token, err := r.hub.Issue(scope.Username)
 	if err != nil {
 		return response.Response[ShellTicketResponse]{}, shellError(err)
 	}

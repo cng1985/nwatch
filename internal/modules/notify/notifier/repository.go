@@ -18,7 +18,10 @@ func NewRepository(db *gorm.DB) *Repository {
 }
 
 // List 列出全部通知渠道。
-func (r *Repository) List(ctx context.Context) (response.Response[NotifierListResponse], error) {
+func (r *Repository) List(ctx context.Context, search *NotifierSearch) (response.Response[NotifierListResponse], error) {
+	if search == nil {
+		return response.Response[NotifierListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	var rows []Notifier
 	if err := r.db.WithContext(ctx).Order("id desc").Find(&rows).Error; err != nil {
 		return response.Response[NotifierListResponse]{}, err
@@ -30,16 +33,16 @@ func (r *Repository) List(ctx context.Context) (response.Response[NotifierListRe
 	return response.OK(NotifierListResponse{Items: items}), nil
 }
 
-// Create 创建通知渠道。
-func (r *Repository) Create(ctx context.Context, n *Notifier) (response.Response[NotifierResponse], error) {
+// insert 写入已校验的渠道实体。不是对外业务方法。
+func (r *Repository) insert(ctx context.Context, n *Notifier) (response.Response[NotifierResponse], error) {
 	if err := r.db.WithContext(ctx).Create(n).Error; err != nil {
 		return response.Response[NotifierResponse]{}, err
 	}
 	return response.OK(toSimple(*n)), nil
 }
 
-// Update 保存通知渠道修改。
-func (r *Repository) Update(ctx context.Context, n *Notifier) (response.Response[NotifierResponse], error) {
+// save 保存已合并的渠道实体。不是对外业务方法。
+func (r *Repository) save(ctx context.Context, n *Notifier) (response.Response[NotifierResponse], error) {
 	if err := r.db.WithContext(ctx).Save(n).Error; err != nil {
 		return response.Response[NotifierResponse]{}, err
 	}
@@ -47,7 +50,11 @@ func (r *Repository) Update(ctx context.Context, n *Notifier) (response.Response
 }
 
 // Delete 删除通知渠道并解除监控绑定，一次事务完成。
-func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[NotifierOKResponse], error) {
+func (r *Repository) Delete(ctx context.Context, request *NotifierTestRequest) (response.Response[NotifierOKResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[NotifierOKResponse]{}, errors.BadRequest("无效的编号")
+	}
+	id := request.ID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var n Notifier
 		if err := tx.First(&n, id).Error; err != nil {
@@ -67,8 +74,7 @@ func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[Not
 	return response.OK(NotifierOKResponse{OK: true}), nil
 }
 
-// One 按 ID 读取通知渠道。
-func (r *Repository) One(ctx context.Context, id uint) (*Notifier, error) {
+func (r *Repository) find(ctx context.Context, id uint) (*Notifier, error) {
 	var n Notifier
 	if err := r.db.WithContext(ctx).First(&n, id).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -100,8 +106,7 @@ func (r *Repository) SearchLogs(ctx context.Context, search *NotifyLogSearch) (r
 	return response.Page(items, total, search.Page, search.PageSize), nil
 }
 
-// WriteLog 写入一条通知日志，供测试发送记录结果。
-func (r *Repository) WriteLog(ctx context.Context, row *NotificationLog) error {
+func (r *Repository) writeLog(ctx context.Context, row *NotificationLog) error {
 	return r.db.WithContext(ctx).Create(row).Error
 }
 

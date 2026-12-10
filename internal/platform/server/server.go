@@ -1,5 +1,6 @@
 // Package server 提供唯一 Gin 引擎、中间件装配与 HTTP 生命周期。
-// server 不导入业务 Controller，通过组合根汇集路由注册器。
+// server 不导入业务 Controller。业务路由由各叶子模块的包级 RegisterRoutes
+// 通过 fx.Invoke 注册到平台提供的公开/认证路由组。
 package server
 
 import (
@@ -30,43 +31,53 @@ type Reporter interface {
 	HealthReport() HealthCheck
 }
 
+// Params 是 HTTP 生命周期所需的依赖。业务路由不在这里汇集。
 type Params struct {
 	fx.In
-	Cfg        *config.Config
-	DB         *gorm.DB
-	Tokens     *auth.Service
-	Registrars []routing.Registrar `group:"registrars"`
-	Reporters  []Reporter          `group:"health"`
+	Cfg       *config.Config
+	DB        *gorm.DB
+	Engine    *gin.Engine
+	Reporters []Reporter `group:"health"`
 }
 
-// Server 装配引擎并在生命周期内监听、排空与关闭。
+// Server 在生命周期内监听、排空与关闭。
 type Server struct {
-	cfg        *config.Config
-	db         *gorm.DB
-	tokens     *auth.Service
-	registrars []routing.Registrar
-	reporters  []Reporter
-	engine     *gin.Engine
-	http       *http.Server
-	started    time.Time
+	cfg       *config.Config
+	db        *gorm.DB
+	reporters []Reporter
+	engine    *gin.Engine
+	http      *http.Server
+	started   time.Time
 }
 
-// NewServer 创建引擎、装配中间件并注册健康端点与业务路由。
-func NewServer(p Params, lc fx.Lifecycle) *Server {
+// NewEngine 创建唯一 Gin 引擎，并提供已带 /api 前缀的公开路由组与认证路由组。
+// 只装配中间件和路由组，不启动监听，也不导入业务 Controller。
+func NewEngine(cfg *config.Config, tokens *auth.Service) (*gin.Engine, routing.PublicRoutes, routing.AuthedRoutes) {
 	gin.SetMode(gin.ReleaseMode)
-	s := &Server{
-		cfg:        p.Cfg,
-		db:         p.DB,
-		tokens:     p.Tokens,
-		registrars: p.Registrars,
-		reporters:  p.Reporters,
-		engine:     gin.New(),
-		started:    time.Now(),
-	}
+	engine := gin.New()
 	// 信任代理为空时不信任任何代理，ClientIP 使用真实连接地址。
-	_ = s.engine.SetTrustedProxies(p.Cfg.Server.TrustedProxies)
-	s.engine.Use(middleware.Recovery(), middleware.RequestID(), middleware.MaxBody(maxBodyBytes()))
-	s.routes()
+	_ = engine.SetTrustedProxies(cfg.Server.TrustedProxies)
+	engine.Use(middleware.Recovery(), middleware.RequestID(), middleware.MaxBody(cfg.Server.MaxBodyBytes))
+	api := engine.Group("/api")
+	public := api.Group("")
+	authed := api.Group("")
+	authed.Use(middleware.RequireAuth(tokens))
+	return engine, routing.PublicRoutes{RouterGroup: public}, routing.AuthedRoutes{RouterGroup: authed}
+}
+
+// NewServer 注册健康端点并管理 HTTP 生命周期。业务路由在此之前由 fx.Invoke 注册。
+func NewServer(p Params, lc fx.Lifecycle) *Server {
+	s := &Server{
+		cfg:       p.Cfg,
+		db:        p.DB,
+		reporters: p.Reporters,
+		engine:    p.Engine,
+		started:   time.Now(),
+	}
+	s.engine.GET("/health/live", s.healthLive)
+	s.engine.GET("/health/ready", s.healthReady)
+	s.engine.GET("/health", s.healthDetail)
+	s.engine.GET("/version", s.version)
 	s.http = &http.Server{
 		Addr:              p.Cfg.Addr(),
 		Handler:           s.engine,
@@ -87,28 +98,8 @@ func NewServer(p Params, lc fx.Lifecycle) *Server {
 	return s
 }
 
-// maxBodyBytes 是全局请求体上限。项目含 Excel 导入上传（单文件另限 8MB），
-// 因此默认比规范普通 JSON 上限更宽松（见 docs/decisions.md）。
-func maxBodyBytes() int64 {
-	return 1 << 24 // 16MB
-}
-
 // Engine 暴露引擎给静态资源注册等装配方。
 func (s *Server) Engine() *gin.Engine { return s.engine }
-
-func (s *Server) routes() {
-	s.engine.GET("/health/live", s.healthLive)
-	s.engine.GET("/health/ready", s.healthReady)
-	s.engine.GET("/health", s.healthDetail)
-	s.engine.GET("/version", s.version)
-	api := s.engine.Group("/api")
-	public := api.Group("")
-	authed := api.Group("")
-	authed.Use(middleware.RequireAuth(s.tokens))
-	for _, registrar := range s.registrars {
-		registrar.RegisterRoutes(public, authed)
-	}
-}
 
 func (s *Server) start() error {
 	// 先创建监听器，端口占用同步报错，再启动 Serve。

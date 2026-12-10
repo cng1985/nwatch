@@ -1,6 +1,7 @@
 package group
 
 import (
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"strconv"
 
 	"github.com/cng1985/nwatch/internal/platform/errors"
@@ -19,7 +20,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册分组路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/groups", middleware.Permit("group.read"), ctl.list)
 	authed.POST("/groups", middleware.Permit("group.write"), ctl.create)
 	authed.PUT("/groups/:id", middleware.Permit("group.write"), ctl.update)
@@ -27,7 +28,7 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 }
 
 func (ctl *Controller) list(c *gin.Context) {
-	result, err := ctl.resource.List(c.Request.Context())
+	result, err := ctl.resource.List(c.Request.Context(), &GroupSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return

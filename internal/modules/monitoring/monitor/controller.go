@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"io"
 	"net/http"
 	"strconv"
@@ -27,7 +28,7 @@ const maxUploadExcel = 8 << 20
 const maxExportRows = 10000
 
 // RegisterRoutes 注册监控项相关路由。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/monitors", middleware.Permit("monitor.read"), ctl.list)
 	authed.POST("/monitors", middleware.Permit("monitor.write"), ctl.create)
 	authed.GET("/monitors/export", middleware.Permit("monitor.read"), ctl.export)
@@ -226,7 +227,7 @@ func (ctl *Controller) allEvents(c *gin.Context) {
 }
 
 func (ctl *Controller) certificates(c *gin.Context) {
-	result, err := ctl.resource.ListCertificates(c.Request.Context())
+	result, err := ctl.resource.ListCertificates(c.Request.Context(), &CertificateSearch{})
 	if err != nil {
 		response.HandleError(c, err)
 		return

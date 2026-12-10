@@ -16,7 +16,7 @@ import (
 type Reminder struct {
 	db      *gorm.DB
 	alerts  *Manager
-	mail    *mailer.Service
+	mail    *mailer.Dispatcher
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
@@ -25,7 +25,7 @@ type Reminder struct {
 	running bool
 }
 
-func NewReminder(db *gorm.DB, alerts *Manager, mail *mailer.Service, lc fx.Lifecycle) *Reminder {
+func NewReminder(db *gorm.DB, alerts *Manager, mail *mailer.Dispatcher, lc fx.Lifecycle) *Reminder {
 	r := &Reminder{
 		db:     db,
 		alerts: alerts,

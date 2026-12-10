@@ -4,6 +4,7 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/middleware"
 	"github.com/cng1985/nwatch/internal/platform/response"
+	"github.com/cng1985/nwatch/internal/platform/routing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,7 +18,7 @@ func NewController(resource *Resource) *Controller {
 }
 
 // RegisterRoutes 注册主机资源路由。/monitors/processes 供监控编辑页选择进程，同属进程列表业务。
-func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.RouterGroup) {
+func RegisterRoutes(ctl *Controller, public routing.PublicRoutes, authed routing.AuthedRoutes) {
 	authed.GET("/host", middleware.Permit("host.read"), ctl.status)
 	authed.GET("/host/processes", middleware.Permit("host.read"), ctl.processes)
 	authed.GET("/monitors/processes", middleware.Permit("monitor.read"), ctl.processes)

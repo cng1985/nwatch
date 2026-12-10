@@ -19,7 +19,10 @@ func NewRepository(db *gorm.DB) *Repository {
 }
 
 // List 列出全部分组并统计组内监控数量。
-func (r *Repository) List(ctx context.Context) (response.Response[GroupListResponse], error) {
+func (r *Repository) List(ctx context.Context, search *GroupSearch) (response.Response[GroupListResponse], error) {
+	if search == nil {
+		return response.Response[GroupListResponse]{}, errors.BadRequest("请求格式不正确")
+	}
 	var rows []shared.Group
 	if err := r.db.WithContext(ctx).Order("sort asc, id asc").Find(&rows).Error; err != nil {
 		return response.Response[GroupListResponse]{}, err
@@ -66,7 +69,11 @@ func (r *Repository) Update(ctx context.Context, request *GroupRequest) (respons
 }
 
 // Delete 删除分组，并把组内监控的分组引用置空，一次事务完成。
-func (r *Repository) Delete(ctx context.Context, id uint) (response.Response[GroupOKResponse], error) {
+func (r *Repository) Delete(ctx context.Context, request *GroupRequest) (response.Response[GroupOKResponse], error) {
+	if request == nil || request.ID == 0 {
+		return response.Response[GroupOKResponse]{}, errors.BadRequest("无效的分组编号")
+	}
+	id := request.ID
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var g shared.Group
 		if err := tx.First(&g, id).Error; err != nil {

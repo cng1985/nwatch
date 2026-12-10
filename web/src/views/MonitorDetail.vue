@@ -48,7 +48,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Charts from '../components/Charts.vue'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { clock, eventText, isDemo, percent, relative, statusLabel, targetOf } from '../format'
 import { demoEvents, presentDemo } from '../demo'
 

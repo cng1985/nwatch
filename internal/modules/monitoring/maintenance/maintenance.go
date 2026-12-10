@@ -18,15 +18,15 @@ import (
 	"time"
 )
 
-type Service struct {
+type Cleaner struct {
 	db       *gorm.DB
 	cfg      *config.Config
 	settings *settings.Store
 	stop     chan struct{}
 }
 
-func New(db *gorm.DB, cfg *config.Config, store *settings.Store, lc fx.Lifecycle) *Service {
-	s := &Service{db: db, cfg: cfg, settings: store, stop: make(chan struct{})}
+func New(db *gorm.DB, cfg *config.Config, store *settings.Store, lc fx.Lifecycle) *Cleaner {
+	s := &Cleaner{db: db, cfg: cfg, settings: store, stop: make(chan struct{})}
 	if lc != nil {
 		lc.Append(fx.Hook{
 			OnStart: func(context.Context) error {
@@ -42,7 +42,7 @@ func New(db *gorm.DB, cfg *config.Config, store *settings.Store, lc fx.Lifecycle
 	return s
 }
 
-func (s *Service) loop() {
+func (s *Cleaner) loop() {
 	s.RunOnce()
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
@@ -56,7 +56,7 @@ func (s *Service) loop() {
 	}
 }
 
-func (s *Service) RunOnce() {
+func (s *Cleaner) RunOnce() {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("数据维护异常", "panic", r)
@@ -82,13 +82,13 @@ func (s *Service) RunOnce() {
 	}
 }
 
-func (s *Service) purge(model any, column string, before time.Time) {
+func (s *Cleaner) purge(model any, column string, before time.Time) {
 	if err := s.db.Where(column+" < ?", before).Delete(model).Error; err != nil {
 		slog.Error("清理历史数据失败", "column", column, "err", err.Error())
 	}
 }
 
-func (s *Service) maybeBackup(now time.Time) {
+func (s *Cleaner) maybeBackup(now time.Time) {
 	loc := s.settings.Location()
 	local := now.In(loc)
 	if local.Hour() < s.cfg.Backup.Hour {
@@ -111,7 +111,7 @@ func (s *Service) maybeBackup(now time.Time) {
 	s.pruneBackups()
 }
 
-func (s *Service) pruneBackups() {
+func (s *Cleaner) pruneBackups() {
 	entries, err := os.ReadDir(s.cfg.Backup.Dir)
 	if err != nil {
 		return

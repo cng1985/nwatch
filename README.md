@@ -39,7 +39,7 @@ data/app.db
 
 ## 代码结构
 
-按《Go 项目结构与开发标准规范》（v3.4）组织：platform 承载横切能力，modules 按业务分组，app 是组合根。业务调用链为 Controller → Resource → Repository/适配器，公开方法统一 `y=f(x)` 外壳（Response/PageResponse）。
+按《Go 项目结构与开发标准规范》（v3.7）组织：platform 承载横切能力，modules 按业务分组，app 是组合根。业务调用链为 Controller → Resource → Repository/适配器。叶子模块在 `controller.go` 定义包级 `RegisterRoutes`，由 `module.go` 的 `fx.Invoke` 注册到平台提供的公开/认证路由组。公开方法统一 `y=f(x)` 外壳（Response/PageResponse）。
 
 ```text
 cmd/server/main.go        进程入口，仅调用 app.Run()
@@ -60,7 +60,7 @@ internal/modules/
   ops/                    运维分组：shell、service、docker、kube
   admin/                  系统管理分组：access、settings、backup、logview
 configs/                  application.yaml、application-dev.yaml、application-pro.yaml
-web/                      Vue 3 管理台（src/）+ 构建产物（dist/）与 Go 嵌入
+web/                      Vue 3 管理台：src/api、router、layouts、stores、views、assets；dist 由 Go 嵌入
 scripts/                  build-platforms.cmd、build-platforms.ps1、install-linux.sh
 deploy/                   环境变量示例
 tests/                    跨模块集成测试

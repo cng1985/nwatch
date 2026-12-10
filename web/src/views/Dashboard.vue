@@ -113,7 +113,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Charts from '../components/Charts.vue'
 import { api } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { demoGroups, demoTrend, presentDemo } from '../demo'
 import { bytes, iconOf, isDemo, joinNames, relative, statusLabel, targetOf } from '../format'
 

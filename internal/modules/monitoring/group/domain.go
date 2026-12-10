@@ -2,6 +2,9 @@ package group
 
 import "github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 
+// GroupSearch 是分组列表查询参数。列表不分页。
+type GroupSearch struct{}
+
 // GroupRequest 是分组的创建、修改和删除动作参数。
 type GroupRequest struct {
 	ID          uint   `json:"id"`

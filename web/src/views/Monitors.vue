@@ -121,7 +121,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api, download } from '../api'
-import { can } from '../session'
+import { can } from '../stores/session'
 import { demoGroups, presentDemo } from '../demo'
 import { iconOf, isDemo, relative, statusLabel, targetOf, typeText } from '../format'
 

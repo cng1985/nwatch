@@ -1,11 +1,13 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -124,15 +126,35 @@ func Load(paths Paths) (*Config, error) {
 		DataDir:   paths.DataDir,
 	}
 	cfg.applyEnv()
-	if cfg.Database.Enabled {
-		if cfg.Database.Driver == "sqlite" && !filepath.IsAbs(cfg.Database.Path) {
-			cfg.Database.Path = filepath.Join(paths.DataDir, cfg.Database.Path)
-		}
-	}
+	cfg.resolveSQLitePath(paths.DataDir)
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// resolveSQLitePath 把 SQLite 相对路径解析到 data-dir。
+// database.sqlite.path 优先；database.path 是既有配置的兼容别名。绝对路径保持不变。
+func (c *Config) resolveSQLitePath(dataDir string) {
+	if !c.Database.Enabled {
+		return
+	}
+	driver := c.Database.Driver
+	if driver != "" && driver != "sqlite" {
+		return
+	}
+	rel := strings.TrimSpace(c.Database.SQLite.Path)
+	if rel == "" {
+		rel = strings.TrimSpace(c.Database.Path)
+	}
+	if rel == "" {
+		rel = "app.db"
+	}
+	if !filepath.IsAbs(rel) {
+		rel = filepath.Join(dataDir, rel)
+	}
+	c.Database.SQLite.Path = rel
+	c.Database.Path = rel
 }
 
 func appName(configured string) string {
@@ -175,12 +197,35 @@ type envBinding struct {
 }
 
 var envBindings = []envBinding{
+	{"APP_NAME", "", func(c *Config, v string) { c.App.Name = v }},
 	{"APP_SERVER_HOST", "NMONITOR_SERVER_HOST", func(c *Config, v string) { c.Server.Host = v }},
 	{"APP_SERVER_PORT", "NMONITOR_SERVER_PORT", func(c *Config, v string) { setInt(v, &c.Server.Port) }},
+	{"APP_SERVER_READ_HEADER_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Server.ReadHeaderTimeout) }},
+	{"APP_SERVER_IDLE_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Server.IdleTimeout) }},
+	{"APP_SERVER_MAX_HEADER_BYTES", "", func(c *Config, v string) { setInt(v, &c.Server.MaxHeaderBytes) }},
+	{"APP_SERVER_SHUTDOWN_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Server.ShutdownTimeout) }},
+	{"APP_SERVER_REQUEST_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Server.RequestTimeout) }},
+	{"APP_SERVER_SSE_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Server.SSETimeout) }},
+	{"APP_SERVER_MAX_BODY_BYTES", "", func(c *Config, v string) { setInt64(v, &c.Server.MaxBodyBytes) }},
+	{"APP_SERVER_TRUSTED_PROXIES", "", func(c *Config, v string) { setStringList(v, &c.Server.TrustedProxies) }},
 	{"APP_DATABASE_ENABLED", "NMONITOR_DATABASE_ENABLED", func(c *Config, v string) { c.Database.Enabled = truthy(v) }},
 	{"APP_DATABASE_DRIVER", "NMONITOR_DATABASE_DRIVER", func(c *Config, v string) { c.Database.Driver = v }},
 	{"APP_DATABASE_DSN", "NMONITOR_DATABASE_DSN", func(c *Config, v string) { c.Database.DSN = v }},
+	{"APP_DATABASE_SQLITE_PATH", "", func(c *Config, v string) { c.Database.SQLite.Path = v }},
+	{"APP_DATABASE_SQLITE_FOREIGN_KEYS", "", func(c *Config, v string) { c.Database.SQLite.ForeignKeys = truthy(v) }},
+	{"APP_DATABASE_SQLITE_BUSY_TIMEOUT", "", func(c *Config, v string) { setDuration(v, &c.Database.SQLite.BusyTimeout) }},
+	{"APP_DATABASE_SQLITE_JOURNAL_MODE", "", func(c *Config, v string) { c.Database.SQLite.JournalMode = v }},
+	{"APP_DATABASE_MAX_OPEN_CONNS", "", func(c *Config, v string) { setInt(v, &c.Database.MaxOpenConns) }},
+	{"APP_DATABASE_MAX_IDLE_CONNS", "", func(c *Config, v string) { setInt(v, &c.Database.MaxIdleConns) }},
+	{"APP_DATABASE_CONN_MAX_LIFETIME", "", func(c *Config, v string) { setDuration(v, &c.Database.ConnMaxLifetime) }},
 	{"APP_DATABASE_BATCH_SIZE", "NMONITOR_DATABASE_BATCH_SIZE", func(c *Config, v string) { setInt(v, &c.Database.BatchSize) }},
+	{"APP_AUTH_ENABLED", "", func(c *Config, v string) { c.Auth.Enabled = truthy(v) }},
+	{"APP_AUTH_SESSION_TTL", "", func(c *Config, v string) {
+		setDuration(v, &c.Auth.SessionTTL)
+		if c.Auth.SessionTTL > 0 {
+			c.Security.JWTTTL = c.Auth.SessionTTL
+		}
+	}},
 	{"APP_ADMIN_USERNAME", "NMONITOR_USERNAME", func(c *Config, v string) { c.Security.Username = v }},
 	{"APP_ADMIN_PASSWORD", "NMONITOR_PASSWORD", func(c *Config, v string) { c.Security.Password = v }},
 	{"APP_JWT_SECRET", "NMONITOR_JWT_SECRET", func(c *Config, v string) { c.Security.JWTSecret = v }},
@@ -226,5 +271,24 @@ func truthy(v string) bool {
 func setInt(v string, dst *int) {
 	if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
 		*dst = n
+	}
+}
+
+func setInt64(v string, dst *int64) {
+	if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+		*dst = n
+	}
+}
+
+func setDuration(v string, dst *time.Duration) {
+	if d, err := time.ParseDuration(strings.TrimSpace(v)); err == nil {
+		*dst = d
+	}
+}
+
+func setStringList(v string, dst *[]string) {
+	var items []string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(v)), &items); err == nil {
+		*dst = items
 	}
 }
