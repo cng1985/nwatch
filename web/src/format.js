@@ -146,3 +146,48 @@ export function percent(value, has) {
   if (!has && (value === 0 || value === undefined || value === null)) return '-'
   return Number(value).toFixed(2) + '%'
 }
+
+export function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0))
+  const hours = Math.floor(s / 3600)
+  const minutes = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  if (hours) return minutes ? `${hours} 小时 ${minutes} 分` : `${hours} 小时`
+  if (minutes) return secs ? `${minutes} 分 ${secs} 秒` : `${minutes} 分钟`
+  return `${secs} 秒`
+}
+
+export function formatElapsed(seconds) {
+  if (!Number.isFinite(Number(seconds)) || Number(seconds) < 1) return '不足 1 秒'
+  return `已用 ${formatDuration(seconds)}`
+}
+
+export function formatRemain(seconds) {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '正在计算剩余时间'
+  if (Number(seconds) < 1) return '即将完成'
+  return `预计 ${formatDuration(seconds)}完成`
+}
+
+// nextUploadPace keeps a short window of byte samples and turns it into speed and remaining time.
+// The first sample is the baseline, so bytes already on disk from a resumed upload are not counted as speed.
+export function nextUploadPace(samples, sent, totalBytes, now, startedAt) {
+  const list = Array.isArray(samples) ? samples.slice() : []
+  const last = list[list.length - 1]
+  if (last && list.length === 1 && last.sent === 0 && sent > 0) list[0] = { t: now, sent }
+  else if (!last || last.sent !== sent) list.push({ t: now, sent })
+  const cutoff = now - 5000
+  let from = 0
+  while (from < list.length - 2 && list[from].t < cutoff) from += 1
+  const window = from ? list.slice(from) : list
+  const first = window[0]
+  const end = window[window.length - 1]
+  const dt = first && end ? (end.t - first.t) / 1000 : 0
+  const gained = first && end ? end.sent - first.sent : 0
+  const speed = dt >= 0.25 && gained > 0 ? gained / dt : 0
+  const remain = Math.max(0, (Number(totalBytes) || 0) - (Number(sent) || 0))
+  let eta = null
+  if (remain <= 0) eta = 0
+  else if (speed > 0) eta = remain / speed
+  const elapsed = startedAt ? Math.max(0, (now - startedAt) / 1000) : 0
+  return { samples: window, speed, eta, elapsed }
+}
