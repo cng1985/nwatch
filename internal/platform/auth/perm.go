@@ -11,16 +11,18 @@ const (
 	PermGroupRead    = "group.read"
 	PermGroupWrite   = "group.write"
 
-	PermHostRead     = "host.read"
-	PermServiceRead  = "service.read"
-	PermServiceWrite = "service.write"
-	PermScriptRead   = "script.read"
-	PermScriptWrite  = "script.write"
-	PermCronRead     = "cron.read"
-	PermCronWrite    = "cron.write"
-	PermShellUse     = "shell.use"
-	PermFilesRead    = "files.read"
-	PermFilesWrite   = "files.write"
+	PermHostRead      = "host.read"
+	PermServiceRead   = "service.read"
+	PermServiceWrite  = "service.write"
+	PermScriptRead    = "script.read"
+	PermScriptWrite   = "script.write"
+	PermCronRead      = "cron.read"
+	PermCronWrite     = "cron.write"
+	PermShellUse      = "shell.use"
+	PermFilesRead     = "files.read"
+	PermFilesWrite    = "files.write"
+	PermDownloadRead  = "download.read"
+	PermDownloadWrite = "download.write"
 
 	PermDockerRead  = "docker.read"
 	PermDockerWrite = "docker.write"
@@ -83,6 +85,8 @@ var catalog = []permDef{
 	{PermShellUse, "使用在线终端", "host", "主机"},
 	{PermFilesRead, "查看电脑文件", "host", "主机"},
 	{PermFilesWrite, "管理电脑文件", "host", "主机"},
+	{PermDownloadRead, "查看离线下载", "host", "主机"},
+	{PermDownloadWrite, "管理离线下载", "host", "主机"},
 
 	{PermDockerRead, "查看 Docker", "cluster", "容器"},
 	{PermDockerWrite, "管理 Docker", "cluster", "容器"},
@@ -170,6 +174,11 @@ func Normalize(keys []string) ([]string, error) {
 }
 
 func operatorPerms() []string {
+	return append(operatorPermsBeforeDownload(), PermDownloadRead, PermDownloadWrite)
+}
+
+// operatorPermsBeforeDownload 是加入离线下载之前的运维默认权限。
+func operatorPermsBeforeDownload() []string {
 	return append(operatorPermsBeforeFiles(), PermFilesRead, PermFilesWrite)
 }
 
@@ -232,15 +241,20 @@ func legacyViewerPerms() []string {
 func legacyPermSets(key string) [][]string {
 	switch key {
 	case RoleOperator:
-		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles()}
+		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles(), operatorPermsBeforeDownload()}
 	case RoleViewer:
-		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles()}
+		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles(), viewerPermsBeforeDownload()}
 	default:
 		return nil
 	}
 }
 
 func viewerPerms() []string {
+	return append(viewerPermsBeforeDownload(), PermDownloadRead)
+}
+
+// viewerPermsBeforeDownload 是加入离线下载之前的只读默认权限。
+func viewerPermsBeforeDownload() []string {
 	return append(viewerPermsBeforeFiles(), PermFilesRead)
 }
 

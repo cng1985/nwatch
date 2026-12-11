@@ -125,10 +125,10 @@ func (s *Store) Ensure(cfg *config.Config, prefs *settings.Store) error {
 	if err := s.ensureRole(RoleAdmin, "管理员", "管理系统配置、用户、角色，以及全部监控和主机操作。", All(), true); err != nil {
 		return err
 	}
-	if err := s.ensureRole(RoleOperator, "运维", "管理监控、通知、脚本、定时任务、系统服务、Docker、Kubernetes 和电脑文件，不能修改系统配置、使用在线终端或管理账号。", operatorPerms(), false); err != nil {
+	if err := s.ensureRole(RoleOperator, "运维", "管理监控、通知、脚本、定时任务、系统服务、Docker、Kubernetes、电脑文件和离线下载，不能修改系统配置、使用在线终端或管理账号。", operatorPerms(), false); err != nil {
 		return err
 	}
-	if err := s.ensureRole(RoleViewer, "只读", "查看监控、主机、告警、运行日志、Docker、Kubernetes 和电脑文件。", viewerPerms(), false); err != nil {
+	if err := s.ensureRole(RoleViewer, "只读", "查看监控、主机、告警、运行日志、Docker、Kubernetes、电脑文件和离线下载。", viewerPerms(), false); err != nil {
 		return err
 	}
 	var count int64

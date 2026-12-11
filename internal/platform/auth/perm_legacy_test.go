@@ -28,13 +28,27 @@ func TestLegacyRolesUpgradeToFiles(t *testing.T) {
 	if matchesAnyLegacy(string(raw), legacyPermSets(RoleOperator)) {
 		t.Fatal("customized operator should stay unchanged")
 	}
+	beforeDownload, err := json.Marshal(operatorPermsBeforeDownload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(beforeDownload), legacyPermSets(RoleOperator)) {
+		t.Fatal("operator defaults before download should upgrade")
+	}
 	current := operatorPerms()
-	if !hasPerm(current, PermFilesRead) || !hasPerm(current, PermFilesWrite) || hasPerm(current, PermShellUse) {
+	if !hasPerm(current, PermFilesRead) || !hasPerm(current, PermFilesWrite) || !hasPerm(current, PermDownloadRead) || !hasPerm(current, PermDownloadWrite) || hasPerm(current, PermShellUse) {
 		t.Fatalf("operator %v", current)
 	}
 	viewer := viewerPerms()
-	if !hasPerm(viewer, PermFilesRead) || hasPerm(viewer, PermFilesWrite) {
+	if !hasPerm(viewer, PermFilesRead) || hasPerm(viewer, PermFilesWrite) || !hasPerm(viewer, PermDownloadRead) || hasPerm(viewer, PermDownloadWrite) {
 		t.Fatalf("viewer %v", viewer)
+	}
+	viewerDownload, err := json.Marshal(viewerPermsBeforeDownload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(viewerDownload), legacyPermSets(RoleViewer)) {
+		t.Fatal("viewer defaults before download should upgrade")
 	}
 	viewerBefore, err := json.Marshal(viewerPermsBeforeFiles())
 	if err != nil {

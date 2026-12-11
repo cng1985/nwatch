@@ -30,6 +30,7 @@ type Config struct {
 	Docker     DockerConfig     `yaml:"docker"`
 	Kubernetes KubernetesConfig `yaml:"kubernetes"`
 	Files      FilesConfig      `yaml:"files"`
+	Download   DownloadConfig   `yaml:"download"`
 }
 
 // AppConfig 记录启动定位参数。这些值先于 YAML 确定，YAML 中仅作展示且必须一致。
@@ -167,6 +168,15 @@ type KubernetesConfig struct {
 	Kubeconfig string `yaml:"kubeconfig"`
 }
 
+// DownloadConfig 控制离线下载。Dir 为空时使用数据目录下的 downloads。
+type DownloadConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	Dir           string `yaml:"dir"`
+	MaxConcurrent int    `yaml:"max_concurrent"`
+	MaxFileMB     int    `yaml:"max_file_mb"`
+	Torrent       bool   `yaml:"torrent"`
+}
+
 // FilesConfig 控制管理台里的电脑文件夹。Roots 为空时可以访问进程能读写的全部目录。
 type FilesConfig struct {
 	Enabled     bool     `yaml:"enabled"`
@@ -233,6 +243,7 @@ func Default() *Config {
 		Docker:     DockerConfig{Enabled: true},
 		Kubernetes: KubernetesConfig{Enabled: true},
 		Files:      FilesConfig{Enabled: true, MaxUploadMB: 256},
+		Download:   DownloadConfig{Enabled: true, MaxConcurrent: 3, MaxFileMB: 20480, Torrent: true},
 	}
 }
 
@@ -451,5 +462,35 @@ func (c *Config) normalizeFiles() error {
 		roots = append(roots, real)
 	}
 	c.Files.Roots = roots
+	return c.normalizeDownload()
+}
+
+func (c *Config) normalizeDownload() error {
+	if c.Download.MaxConcurrent <= 0 {
+		c.Download.MaxConcurrent = 3
+	}
+	if c.Download.MaxConcurrent > 8 {
+		c.Download.MaxConcurrent = 8
+	}
+	if c.Download.MaxFileMB < 0 {
+		return fmt.Errorf("download.max_file_mb 不能为负数")
+	}
+	if c.Download.MaxFileMB == 0 {
+		c.Download.MaxFileMB = 20480
+	}
+	dir := strings.TrimSpace(c.Download.Dir)
+	if dir != "" && !filepath.IsAbs(dir) {
+		if strings.TrimSpace(c.App.BaseDir) == "" && strings.TrimSpace(c.App.DataDir) == "" {
+			return fmt.Errorf("download.dir 使用相对路径时必须能确定程序目录")
+		}
+		base := c.App.DataDir
+		if base == "" {
+			base = c.App.BaseDir
+		}
+		dir = filepath.Join(base, dir)
+	}
+	if dir != "" {
+		c.Download.Dir = filepath.Clean(dir)
+	}
 	return nil
 }

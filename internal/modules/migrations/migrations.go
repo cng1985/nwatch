@@ -7,6 +7,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/host"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
+	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/shell"
 	"github.com/cng1985/nwatch/internal/platform/auth"
 	"github.com/cng1985/nwatch/internal/platform/logging"
@@ -34,6 +35,7 @@ func Models() []any {
 		&cronjob.CronRunArchive{},
 		// 运维分组
 		&shell.ShellCommand{},
+		&download.Task{},
 		// 系统管理
 		&settings.Setting{},
 		&logging.AppLog{},
