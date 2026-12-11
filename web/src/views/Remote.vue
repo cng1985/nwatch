@@ -3,78 +3,87 @@
     <div class="rt-top">
       <div class="rt-title"><Icon name="terminal" /> 远程终端</div>
       <div class="rt-actions">
-        <button v-if="canWrite" type="button" class="rt-cert" @click="keyOpen = true"><Icon name="cert" /> 证书管理</button>
+        <button v-if="canWrite" type="button" class="rt-cert" @click="keyOpen = true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19 6v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg>
+          证书管理
+        </button>
         <button v-if="canWrite" type="button" class="btn primary rt-new" @click="openHost()"><Icon name="plus" /> 新建会话</button>
       </div>
     </div>
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
     <div v-if="notice" class="card card-pad">{{ notice }}</div>
-    <div class="rt-work" :class="{ 'side-off': !sideOpen }">
-      <aside class="rt-side">
+    <div class="rt-board" :class="{ 'side-off': !sideOpen }">
+      <template v-if="sideOpen">
         <div class="rt-side-head">
-          <span v-show="sideOpen">主机列表</span>
-          <button type="button" class="rt-fold" :aria-label="sideOpen ? '收起主机列表' : '展开主机列表'" @click="toggleSide">{{ sideOpen ? '«' : '»' }}</button>
+          <span>主机列表</span>
+          <button type="button" class="rt-fold" aria-label="收起主机列表" @click="toggleSide">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.5 5 8l4 4.5M13 3.5 9 8l4 4.5" /></svg>
+          </button>
         </div>
-        <label v-show="sideOpen" class="rt-search">
+        <label class="rt-search">
+          <Icon name="search" />
           <input v-model="keyword" placeholder="搜索主机" aria-label="搜索主机" />
         </label>
-        <div v-show="sideOpen" class="rt-hosts">
+        <div class="rt-hosts">
           <div v-for="item in filtered" :key="item.id" class="rt-host" :class="{ on: active && active.hostId === item.id }">
             <button type="button" class="rt-host-main" @click="focusOrConnect(item)">
-              <span style="display:flex;gap:10px;align-items:center">
-                <i class="rt-badge">{{ hostBadge(item.name) }}</i>
-                <span>
-                  <b>{{ item.name }}</b>
-                  <small>{{ item.host }}:{{ item.port }}</small>
-                </span>
+              <i class="rt-badge" :style="{ background: badgeColor(item) }">{{ hostBadge(item.name) }}</i>
+              <span class="rt-host-text">
+                <b>{{ item.name }}</b>
+                <small>{{ hostLine(item) }}</small>
               </span>
             </button>
-            <button type="button" class="rt-more" aria-label="主机操作" @click.stop="menuHost = menuHost === item.id ? null : item.id">···</button>
-            <div v-if="menuHost === item.id" class="rt-pop" @click.stop>
+            <button type="button" class="rt-more" aria-label="主机操作" @click.stop="toggleHostMenu(item, $event)">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.2" r="1.15" fill="currentColor" /><circle cx="8" cy="8" r="1.15" fill="currentColor" /><circle cx="8" cy="12.8" r="1.15" fill="currentColor" /></svg>
+            </button>
+            <div v-if="menuHost === item.id" class="rt-pop" :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px' }" @click.stop>
               <button v-if="canUse" type="button" @click="connectHost(item, {}, true)">新开标签</button>
+              <button v-if="canUse && hostHasSession(item)" type="button" @click="focusHost(item); openCurrentFolder()">当前目录</button>
+              <button v-if="canUse && hostHasSession(item)" type="button" @click="focusHost(item); toggleFull()">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+              <button v-if="canUse && hostHasSession(item)" type="button" @click="focusHost(item); reconnect()">重新连接</button>
               <button v-if="canWrite" type="button" @click="menuHost = null; openHost(item)">编辑</button>
               <button v-if="canWrite" type="button" class="danger" @click="menuHost = null; removeHost(item)">删除</button>
             </div>
           </div>
           <p v-if="!filtered.length" class="empty">{{ hosts.length ? '没有匹配的主机' : '还没有主机' }}</p>
         </div>
-        <div v-show="!sideOpen" class="rt-rail">
-          <button v-for="item in filtered" :key="item.id" type="button" class="rt-badge" :class="{ on: active && active.hostId === item.id }" :title="item.name" @click="focusOrConnect(item)">{{ hostBadge(item.name) }}</button>
+      </template>
+      <div v-else class="rt-rail">
+        <button type="button" class="rt-fold" aria-label="展开主机列表" @click="toggleSide">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10 8 6 12.5M12.5 3.5v9" /></svg>
+        </button>
+        <button v-for="item in filtered" :key="item.id" type="button" class="rt-rail-btn" :class="{ on: active && active.hostId === item.id }" :title="item.name" @click="focusOrConnect(item)">
+          <i class="rt-badge" :style="{ background: badgeColor(item) }">{{ hostBadge(item.name) }}</i>
+        </button>
+      </div>
+      <div v-if="!tabs.length" class="rt-empty">从左侧选择一台主机。第一次连接时会核对主机密钥指纹。</div>
+      <template v-else>
+        <div class="rt-tabs">
+          <div v-for="tab in tabs" :key="tab.id" class="rt-tab" :class="{ on: tab.id === activeId }">
+            <button type="button" @click="activate(tab.id)">
+              <i class="rt-dot" :class="tab.id === activeId ? (tab.status === 'closed' ? 'bad' : 'live') : ''"></i>
+              <span>{{ tab.title }}</span>
+            </button>
+            <button type="button" class="rt-x" aria-label="关闭会话" @click="closeTab(tab.id)">×</button>
+          </div>
+          <button type="button" class="rt-add" aria-label="再开一个会话" @click="addTab">+</button>
         </div>
-      </aside>
-      <section class="rt-main">
-        <div v-if="!tabs.length" class="rt-empty">从左侧选择一台主机。第一次连接时会核对主机密钥指纹。</div>
-        <template v-else>
-          <div class="rt-tabs">
-            <div v-for="tab in tabs" :key="tab.id" class="rt-tab" :class="{ on: tab.id === activeId }">
-              <button type="button" style="display:flex;align-items:center;gap:8px;border:0;background:transparent;padding:0;color:inherit" @click="activate(tab.id)">
-                <i class="rt-dot" :class="{ live: tab.status === 'connected' || tab.status === 'demo' }"></i>
-                <span>{{ tab.title }}</span>
-              </button>
-              <button type="button" class="rt-x" aria-label="关闭会话" @click="closeTab(tab.id)">×</button>
-            </div>
-            <button type="button" class="rt-add" aria-label="再开一个会话" @click="addTab">+</button>
+        <div v-if="active" class="rt-sub">
+          <button type="button" class="mode" :class="{ on: active.pane === 'term' }" @click="setPane('term')">终端</button>
+          <button type="button" class="mode" :class="{ on: active.pane === 'files' }" @click="setPane('files')">文件</button>
+          <button type="button" class="mode" :class="{ on: active.pane === 'monitor' }" @click="setPane('monitor')">进程</button>
+          <div class="rt-meta">
+            <span>{{ active.username }}@{{ active.host }}:{{ active.port }}</span>
+            <template v-if="active.stats && !active.stats.message">
+              <span class="rt-bar">|</span>
+              <span>CPU {{ Number(active.stats.cpuPercent || 0).toFixed(0) }}%</span>
+              <span>·</span>
+              <span>内存 {{ memShort(active.stats) }}</span>
+            </template>
+            <button v-if="fullscreen" type="button" class="rt-exit" @click="toggleFull()">退出全屏</button>
           </div>
-          <div v-if="active" class="rt-sub">
-            <button type="button" class="mode" :class="{ on: active.pane === 'term' }" @click="setPane('term')">终端</button>
-            <button type="button" class="mode" :class="{ on: active.pane === 'files' }" @click="setPane('files')">文件</button>
-            <button type="button" class="mode" :class="{ on: active.pane === 'monitor' }" @click="setPane('monitor')">进程</button>
-            <div class="rt-meta">
-              <span>{{ active.username }}@{{ active.host }}:{{ active.port }}</span>
-              <template v-if="active.stats && !active.stats.message">
-                <span>|</span>
-                <b>CPU {{ Number(active.stats.cpuPercent || 0).toFixed(0) }}%</b>
-                <span>· 内存 {{ memShort(active.stats) }}</span>
-              </template>
-              <button type="button" class="rt-more" aria-label="会话操作" @click.stop="toolOpen = !toolOpen">···</button>
-              <div v-if="toolOpen" class="rt-pop" style="top:36px" @click.stop>
-                <button type="button" @click="toolOpen = false; openCurrentFolder()">当前目录</button>
-                <button type="button" @click="toolOpen = false; toggleFull()">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
-                <button type="button" @click="toolOpen = false; reconnect()">重新连接</button>
-              </div>
-            </div>
-          </div>
-          <div class="rt-stage">
+        </div>
+        <div class="rt-stage">
             <div v-for="tab in tabs" v-show="active && tab.id === active.id && active.pane === 'term'" :id="'remote-term-' + tab.id" :key="'term-' + tab.id" class="term-host rt-term"></div>
             <Files v-if="active && active.pane === 'files' && active.session" :key="active.session.sessionId + ':' + active.folderToken" embedded write-perm="remote.use" :api-base="filesBase" :initial-path="active.folderPath" />
             <div v-if="active && active.pane === 'monitor'" class="rt-proc">
@@ -143,7 +152,6 @@
             </div>
           </div>
         </template>
-      </section>
     </div>
 
     <div v-if="hostForm" class="modal-mask" @click.self="closeHostForm">
@@ -286,7 +294,7 @@ const dialogError = ref('')
 const tabs = ref([])
 const activeId = ref(0)
 const menuHost = ref(null)
-const toolOpen = ref(false)
+const menuPos = ref({ top: 0, left: 0 })
 const hostForm = ref(null)
 const keyOpen = ref(false)
 const keyForm = ref({ name: '', privateKey: '', passphrase: '' })
@@ -339,8 +347,10 @@ onBeforeUnmount(() => {
 async function load() {
   if (isDemo()) {
     hosts.value = [
-      { id: 1, name: '生产跳板', host: '10.0.0.8', port: 22, username: 'ops', authMode: 'key', keyName: '运维证书', hostKey: 'SHA256:demo', hasPassword: false },
-      { id: 2, name: '测试机', host: '192.168.1.20', port: 22, username: 'root', authMode: 'password', hasPassword: true, hostKey: '' },
+      { id: 1, name: '腾讯4g', host: '192.0.2.10', port: 22, username: 'ubuntu', authMode: 'password', hasPassword: true, hostKey: 'SHA256:demo' },
+      { id: 2, name: '公司四川', host: '192.0.2.20', port: 22, username: 'ubuntu', authMode: 'password', hasPassword: true, hostKey: '' },
+      { id: 3, name: '公司185', host: '192.0.2.185', port: 22, username: 'ubuntu', authMode: 'key', keyName: '运维证书', hostKey: 'SHA256:demo', hasPassword: false },
+      { id: 4, name: '公司165', host: '192.0.2.165', port: 22, username: 'ubuntu', authMode: 'password', hasPassword: true, hostKey: '' },
     ]
     keys.value = [{ id: 1, name: '运维证书', type: 'ssh-ed25519', fingerprint: 'SHA256:demo', publicKey: 'ssh-ed25519 AAAA 运维证书' }]
     return
@@ -430,6 +440,8 @@ async function removeHost(item) {
   }
 }
 
+const badgePalette = ['#12b981', '#f59e0b', '#3b82f6', '#94a3b8', '#8b5cf6', '#14b8a6', '#f97316', '#6366f1']
+
 function hostBadge(name) {
   const text = String(name || '').trim()
   const digits = text.match(/(\d{2,4})$/)
@@ -439,9 +451,44 @@ function hostBadge(name) {
   return text.slice(0, 1) || '?'
 }
 
+function badgeColor(item) {
+  const n = Math.abs(Number(item?.id) || 1)
+  return badgePalette[(n - 1) % badgePalette.length]
+}
+
+function hostLine(item) {
+  if (!item) return ''
+  const port = Number(item.port) || 22
+  return port === 22 ? item.host : `${item.host}:${port}`
+}
+
 function closeMenus() {
   menuHost.value = null
-  toolOpen.value = false
+}
+
+function toggleHostMenu(item, event) {
+  if (menuHost.value === item.id) {
+    menuHost.value = null
+    return
+  }
+  const rect = event.currentTarget.getBoundingClientRect()
+  const width = 148
+  menuPos.value = {
+    top: rect.bottom + 6,
+    left: Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8),
+  }
+  menuHost.value = item.id
+}
+
+function hostHasSession(item) {
+  return tabs.value.some((tab) => tab.hostId === item.id && tab.status !== 'closed')
+}
+
+function focusHost(item) {
+  const current = tabs.value.find((tab) => tab.hostId === item.id && tab.id === activeId.value && tab.status !== 'closed')
+  const tab = current || tabs.value.find((row) => row.hostId === item.id && row.status !== 'closed')
+  if (tab) activeId.value = tab.id
+  menuHost.value = null
 }
 
 function focusOrConnect(host) {
@@ -734,12 +781,12 @@ function memShort(stats) {
   const total = Number(stats?.memTotal) || 0
   if (!total) return '-'
   const gb = 1024 * 1024 * 1024
-  if (total >= gb) {
-    const u = used / gb
-    const t = total / gb
-    return `${u.toFixed(1)}/${t >= 10 ? t.toFixed(0) : t.toFixed(1)} GB`
+  const trim = (n) => {
+    const text = n.toFixed(1)
+    return text.endsWith('.0') ? String(Math.round(n)) : text
   }
-  return `${bytes(used)} / ${bytes(total)}`
+  if (total >= gb) return `${trim(used / gb)}/${trim(total / gb)} GB`
+  return `${bytes(used)}/${bytes(total)}`
 }
 
 function tone(value) {
