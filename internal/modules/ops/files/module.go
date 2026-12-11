@@ -16,7 +16,7 @@ var Module = fx.Module("files",
 )
 
 func newService(cfg *config.Config) *Service {
-	max := int64(256) << 20
+	max := int64(2) << 30
 	roots := []string(nil)
 	data := ""
 	enabled := true

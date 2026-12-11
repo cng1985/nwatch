@@ -251,7 +251,7 @@ func Default() *Config {
 		Service:    ServiceConfig{Enabled: true},
 		Docker:     DockerConfig{Enabled: true},
 		Kubernetes: KubernetesConfig{Enabled: true},
-		Files:      FilesConfig{Enabled: true, MaxUploadMB: 256},
+		Files:      FilesConfig{Enabled: true, MaxUploadMB: 2048},
 		Download:   DownloadConfig{Enabled: true, MaxConcurrent: 3, MaxFileMB: 20480, Torrent: true},
 		Remote: RemoteConfig{
 			Enabled:     true,
@@ -438,10 +438,10 @@ func (c *Config) normalizeCommon() error {
 
 func (c *Config) normalizeFiles() error {
 	if c.Files.MaxUploadMB <= 0 {
-		c.Files.MaxUploadMB = 256
+		c.Files.MaxUploadMB = 2048
 	}
-	if c.Files.MaxUploadMB > 4096 {
-		return fmt.Errorf("files.max_upload_mb 不能超过 4096")
+	if c.Files.MaxUploadMB > 2048 {
+		return fmt.Errorf("files.max_upload_mb 不能超过 2048（2GB）")
 	}
 	var roots []string
 	seen := map[string]struct{}{}

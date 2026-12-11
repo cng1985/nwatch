@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,8 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	authed.POST("/files/rename", middleware.Permit("files.write"), ctl.rename)
 	authed.POST("/files/delete", middleware.Permit("files.write"), ctl.delete)
 	authed.POST("/files/upload", middleware.Permit("files.write"), ctl.upload)
+	authed.POST("/files/upload/resume", middleware.Permit("files.write"), ctl.openResume)
+	authed.PUT("/files/upload/resume", middleware.Permit("files.write"), ctl.writeResume)
 }
 
 func (ctl *Controller) places(c *gin.Context) {
@@ -217,6 +220,38 @@ func (ctl *Controller) upload(c *gin.Context) {
 		return
 	}
 	result, err := ctl.resource.FinishUpload(c.Request.Context(), up)
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) openResume(c *gin.Context) {
+	var request struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		response.HandleError(c, errors.BadRequest("请求格式不正确"))
+		return
+	}
+	result, err := ctl.resource.OpenResume(c.Request.Context(), request.Path, request.Name, request.Size)
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) writeResume(c *gin.Context) {
+	offset, err := strconv.ParseInt(c.Query("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		response.HandleError(c, errors.BadRequest("上传位置不正确"))
+		return
+	}
+	result, err := ctl.resource.WriteResume(c.Request.Context(), c.Query("path"), c.Query("name"), offset, c.Request.Body)
 	if err != nil {
 		response.HandleError(c, err)
 		return

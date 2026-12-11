@@ -97,7 +97,7 @@ kubernetes:
 # 管理台里的电脑文件夹。身份与进程相同。roots 留空表示可访问本机全部目录。
 files:
   enabled: true
-  max_upload_mb: 256
+  max_upload_mb: 2048
   roots: []
 
 # 离线下载。dir 留空时保存到数据目录的 downloads。种子下载使用内置客户端。

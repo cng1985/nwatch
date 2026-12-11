@@ -98,7 +98,7 @@ func (h *Hub) List(id, raw string, hidden bool) (files.ListResult, error) {
 	items := make([]files.Entry, 0, len(rows))
 	for _, row := range rows {
 		entry := remoteEntry(client, cleaned, row)
-		if entry.Hidden && !hidden {
+		if files.IsPartName(entry.Name) || (entry.Hidden && !hidden) {
 			continue
 		}
 		items = append(items, entry)

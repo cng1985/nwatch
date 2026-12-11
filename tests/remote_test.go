@@ -118,6 +118,37 @@ func TestRemotePasswordKeyAndFiles(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "预览正文") {
 		t.Fatalf("download %d %s", rec.Code, rec.Body.String())
 	}
+	rec = do(t, s, http.MethodPost, "/api/remote/sessions/"+sessionID+"/files/upload/resume", token, map[string]any{
+		"path": dir, "name": "parts.bin", "size": 11,
+	})
+	opened := remoteData[map[string]any](t, rec)
+	if opened["offset"] != float64(0) || opened["done"] == true {
+		t.Fatalf("open resume %#v", opened)
+	}
+	rec = putResume(t, s, token, sessionID, dir, "parts.bin", 0, "hello")
+	remoteData[map[string]any](t, rec)
+	rec = do(t, s, http.MethodPost, "/api/remote/sessions/"+sessionID+"/files/upload/resume", token, map[string]any{
+		"path": dir, "name": "parts.bin", "size": 11,
+	})
+	opened = remoteData[map[string]any](t, rec)
+	if opened["offset"] != float64(5) {
+		t.Fatalf("resume offset %#v", opened)
+	}
+	rec = putResume(t, s, token, sessionID, dir, "parts.bin", 0, "xxxx")
+	assertCode(t, rec, 409)
+	rec = putResume(t, s, token, sessionID, dir, "parts.bin", 5, " world")
+	finished := remoteData[map[string]any](t, rec)
+	if finished["done"] != true {
+		t.Fatalf("finish %#v", finished)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "parts.bin"))
+	if err != nil || string(got) != "hello world" {
+		t.Fatalf("%q %v", got, err)
+	}
+	rec = do(t, s, http.MethodGet, "/api/remote/sessions/"+sessionID+"/files?path="+url.QueryEscape(dir), token, nil)
+	if strings.Contains(rec.Body.String(), "nwatch-part") {
+		t.Fatalf("partial listed %s", rec.Body.String())
+	}
 	rec = do(t, s, http.MethodDelete, "/api/remote/sessions/"+sessionID, token, nil)
 	remoteData[map[string]bool](t, rec)
 
@@ -173,6 +204,20 @@ func TestRemotePasswordKeyAndFiles(t *testing.T) {
 	remoteData[map[string]bool](t, rec)
 	rec = do(t, s, http.MethodDelete, "/api/remote/keys/"+strconv.Itoa(keyID), token, nil)
 	remoteData[map[string]bool](t, rec)
+}
+
+func putResume(t *testing.T, s *testServer, token, sessionID, dir, name string, offset int, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	query := url.Values{}
+	query.Set("path", dir)
+	query.Set("name", name)
+	query.Set("offset", strconv.Itoa(offset))
+	req := httptest.NewRequest(http.MethodPut, "/api/remote/sessions/"+sessionID+"/files/upload/resume?"+query.Encode(), strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	rec := httptest.NewRecorder()
+	s.serve(rec, req)
+	return rec
 }
 
 func uploadRemoteFile(t *testing.T, s *testServer, token, sessionID, dir, name, content string) {

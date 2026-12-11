@@ -64,7 +64,7 @@ func NewHub(opts Options, repo *Repository, secret []byte) *Hub {
 		opts.MaxSessions = 8
 	}
 	if opts.MaxUpload <= 0 {
-		opts.MaxUpload = 256 << 20
+		opts.MaxUpload = 2 << 30
 	}
 	if opts.TicketTTL <= 0 {
 		opts.TicketTTL = 30 * time.Second

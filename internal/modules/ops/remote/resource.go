@@ -424,7 +424,7 @@ func (r *Resource) keyName(id uint) string {
 }
 
 func openSFTP(client *ssh.Client, address string) (*sftp.Client, string) {
-	fs, err := sftp.NewClient(client)
+	fs, err := sftp.NewClient(client, sftp.UseConcurrentWrites(true))
 	if err != nil {
 		slog.Warn("远程主机未打开 SFTP", "host", address, "err", err.Error())
 		return nil, "/"
