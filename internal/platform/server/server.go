@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cng1985/nwatch/internal/platform/auth"
@@ -95,7 +96,12 @@ func maxBodyBytes() int64 {
 }
 
 func (s *Server) bodyLimit(c *gin.Context) int64 {
-	if c != nil && c.Request != nil && c.Request.URL != nil && c.Request.URL.Path == "/api/files/upload" {
+	path := ""
+	if c != nil && c.Request != nil && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	remoteUpload := strings.HasPrefix(path, "/api/remote/sessions/") && strings.HasSuffix(path, "/files/upload")
+	if path == "/api/files/upload" || remoteUpload {
 		mb := 256
 		if s.cfg != nil && s.cfg.Files.MaxUploadMB > 0 {
 			mb = s.cfg.Files.MaxUploadMB

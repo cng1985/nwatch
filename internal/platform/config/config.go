@@ -31,6 +31,7 @@ type Config struct {
 	Kubernetes KubernetesConfig `yaml:"kubernetes"`
 	Files      FilesConfig      `yaml:"files"`
 	Download   DownloadConfig   `yaml:"download"`
+	Remote     RemoteConfig     `yaml:"remote"`
 }
 
 // AppConfig 记录启动定位参数。这些值先于 YAML 确定，YAML 中仅作展示且必须一致。
@@ -184,6 +185,14 @@ type FilesConfig struct {
 	Roots       []string `yaml:"roots"`
 }
 
+// RemoteConfig 控制管理台里的远程 SSH 终端。密码和私钥用登录密钥加密后保存。
+type RemoteConfig struct {
+	Enabled     bool          `yaml:"enabled"`
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	MaxLifetime time.Duration `yaml:"max_lifetime"`
+	MaxSessions int           `yaml:"max_sessions"`
+}
+
 // ShellConfig 控制管理台里的交互式终端。
 type ShellConfig struct {
 	Enabled     bool          `yaml:"enabled"`
@@ -244,6 +253,12 @@ func Default() *Config {
 		Kubernetes: KubernetesConfig{Enabled: true},
 		Files:      FilesConfig{Enabled: true, MaxUploadMB: 256},
 		Download:   DownloadConfig{Enabled: true, MaxConcurrent: 3, MaxFileMB: 20480, Torrent: true},
+		Remote: RemoteConfig{
+			Enabled:     true,
+			IdleTimeout: 15 * time.Minute,
+			MaxLifetime: 4 * time.Hour,
+			MaxSessions: 8,
+		},
 	}
 }
 
@@ -491,6 +506,25 @@ func (c *Config) normalizeDownload() error {
 	}
 	if dir != "" {
 		c.Download.Dir = filepath.Clean(dir)
+	}
+	return c.normalizeRemote()
+}
+
+func (c *Config) normalizeRemote() error {
+	if c.Remote.IdleTimeout < time.Minute {
+		c.Remote.IdleTimeout = 15 * time.Minute
+	}
+	if c.Remote.MaxLifetime < 10*time.Minute {
+		c.Remote.MaxLifetime = 4 * time.Hour
+	}
+	if c.Remote.MaxLifetime < c.Remote.IdleTimeout {
+		c.Remote.MaxLifetime = c.Remote.IdleTimeout
+	}
+	if c.Remote.MaxSessions <= 0 {
+		c.Remote.MaxSessions = 8
+	}
+	if c.Remote.MaxSessions > 32 {
+		c.Remote.MaxSessions = 32
 	}
 	return nil
 }

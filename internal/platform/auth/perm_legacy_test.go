@@ -39,9 +39,36 @@ func TestLegacyRolesUpgradeToFiles(t *testing.T) {
 	if !hasPerm(current, PermFilesRead) || !hasPerm(current, PermFilesWrite) || !hasPerm(current, PermDownloadRead) || !hasPerm(current, PermDownloadWrite) || hasPerm(current, PermShellUse) {
 		t.Fatalf("operator %v", current)
 	}
+	if !hasPerm(current, PermRemoteRead) || !hasPerm(current, PermRemoteWrite) || !hasPerm(current, PermRemoteUse) {
+		t.Fatalf("operator remote %v", current)
+	}
+	currentRaw, err := json.Marshal(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matchesAnyLegacy(string(currentRaw), legacyPermSets(RoleOperator)) {
+		t.Fatal("current operator defaults must not be treated as a legacy snapshot")
+	}
+	beforeRemote, err := json.Marshal(operatorPermsBeforeRemote())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(beforeRemote), legacyPermSets(RoleOperator)) {
+		t.Fatal("operator defaults before remote should upgrade")
+	}
 	viewer := viewerPerms()
 	if !hasPerm(viewer, PermFilesRead) || hasPerm(viewer, PermFilesWrite) || !hasPerm(viewer, PermDownloadRead) || hasPerm(viewer, PermDownloadWrite) {
 		t.Fatalf("viewer %v", viewer)
+	}
+	if !hasPerm(viewer, PermRemoteRead) || hasPerm(viewer, PermRemoteWrite) || hasPerm(viewer, PermRemoteUse) {
+		t.Fatalf("viewer remote %v", viewer)
+	}
+	viewerRemote, err := json.Marshal(viewerPermsBeforeRemote())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(viewerRemote), legacyPermSets(RoleViewer)) {
+		t.Fatal("viewer defaults before remote should upgrade")
 	}
 	viewerDownload, err := json.Marshal(viewerPermsBeforeDownload())
 	if err != nil {

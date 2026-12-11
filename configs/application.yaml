@@ -107,3 +107,10 @@ download:
   max_concurrent: 3
   max_file_mb: 20480
   torrent: true
+
+# 管理台里的远程 SSH 终端。密码和私钥用登录密钥加密后保存。
+remote:
+  enabled: true
+  idle_timeout: 15m
+  max_lifetime: 4h
+  max_sessions: 8

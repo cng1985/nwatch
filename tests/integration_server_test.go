@@ -30,6 +30,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/files"
 	"github.com/cng1985/nwatch/internal/modules/ops/kube"
+	"github.com/cng1985/nwatch/internal/modules/ops/remote"
 	"github.com/cng1985/nwatch/internal/modules/ops/service"
 	"github.com/cng1985/nwatch/internal/modules/ops/shell"
 	"github.com/cng1985/nwatch/internal/platform/auth"
@@ -160,6 +161,14 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 	}, download.NewRepository(db), nil)
 	dl.Start()
 	t.Cleanup(dl.Stop)
+	remoteHub := remote.NewHub(remote.Options{
+		Enabled:     true,
+		IdleTimeout: time.Minute,
+		MaxLifetime: time.Hour,
+		MaxSessions: 4,
+		MaxUpload:   int64(cfg.Files.MaxUploadMB) << 20,
+	}, remote.NewRepository(db), []byte(cfg.Security.JWTSecret))
+	t.Cleanup(remoteHub.Close)
 
 	registrars := []routing.Registrar{
 		access.NewController(access.NewResource(cfg, tokens, store)),
@@ -176,6 +185,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		kube.NewController(kube.NewResource(kubeMgr)),
 		files.NewController(files.NewResource(filesSvc)),
 		download.NewController(download.NewResource(dl)),
+		remote.NewController(remote.NewResource(remoteHub), remoteHub),
 		adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)),
 		adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)),
 		adminlogview.NewController(adminlogview.NewResource(db)),
