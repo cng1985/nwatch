@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
@@ -59,6 +60,8 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	authed.POST("/remote/sessions", use, ctl.connect)
 	authed.DELETE("/remote/sessions/:id", use, ctl.disconnect)
 	authed.POST("/remote/sessions/:id/ticket", use, ctl.ticket)
+	authed.GET("/remote/sessions/:id/cwd", use, ctl.cwd)
+	authed.GET("/remote/sessions/:id/stats", use, ctl.stats)
 	authed.GET("/remote/sessions/:id/files/places", use, ctl.places)
 	authed.GET("/remote/sessions/:id/files", use, ctl.list)
 	authed.GET("/remote/sessions/:id/files/preview", use, ctl.preview)
@@ -245,6 +248,28 @@ func (ctl *Controller) ticket(c *gin.Context) {
 		return
 	}
 	response.SuccessResponse(c, response.OK(map[string]string{"ticket": ticket}))
+}
+
+func (ctl *Controller) cwd(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	dir, err := ctl.hub.WorkingDir(ctx, c.Param("id"))
+	if err != nil {
+		response.HandleError(c, mapFile(err))
+		return
+	}
+	response.SuccessResponse(c, response.OK(map[string]string{"path": dir}))
+}
+
+func (ctl *Controller) stats(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	defer cancel()
+	result, err := ctl.hub.Stats(ctx, c.Param("id"))
+	if err != nil {
+		response.HandleError(c, mapFile(err))
+		return
+	}
+	response.SuccessResponse(c, response.OK(result))
 }
 
 func (ctl *Controller) places(c *gin.Context) {

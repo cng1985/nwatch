@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os/exec"
 	"strconv"
+	"strings"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -132,19 +134,17 @@ func handleSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 			_ = req.Reply(true, nil)
 		case "shell":
 			_ = req.Reply(true, nil)
-			go func() {
-				_, _ = io.WriteString(channel, "nwatch-ssh-fixture\r\n")
-				buf := make([]byte, 1024)
-				for {
-					n, err := channel.Read(buf)
-					if n > 0 {
-						_, _ = channel.Write(buf[:n])
-					}
-					if err != nil {
-						return
-					}
-				}
-			}()
+			go echoShell(channel)
+		case "exec":
+			cmd := payloadString(req.Payload)
+			_ = req.Reply(cmd != "", nil)
+			if strings.HasPrefix(cmd, "export NWATCH_SID=") {
+				go echoShell(channel)
+				continue
+			}
+			if cmd != "" {
+				go runExec(channel, cmd)
+			}
 		case "subsystem":
 			if subsystemName(req.Payload) == "sftp" {
 				_ = req.Reply(true, nil)
@@ -161,6 +161,38 @@ func handleSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 		}
 	}
 }
+
+func echoShell(channel ssh.Channel) {
+	_, _ = io.WriteString(channel, "nwatch-ssh-fixture\r\n")
+	buf := make([]byte, 1024)
+	for {
+		n, err := channel.Read(buf)
+		if n > 0 {
+			_, _ = channel.Write(buf[:n])
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func runExec(channel ssh.Channel, cmd string) {
+	out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+	if len(out) > 0 {
+		_, _ = channel.Write(out)
+	}
+	if err != nil && len(out) == 0 {
+		_, _ = io.WriteString(channel, err.Error())
+	}
+	status := make([]byte, 4)
+	if err != nil {
+		status[3] = 1
+	}
+	_, _ = channel.SendRequest("exit-status", false, status)
+	_ = channel.Close()
+}
+
+func payloadString(payload []byte) string { return subsystemName(payload) }
 
 func subsystemName(payload []byte) string {
 	if len(payload) < 4 {

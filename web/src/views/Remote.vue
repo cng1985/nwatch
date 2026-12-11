@@ -1,9 +1,9 @@
 <template>
-  <div class="remote-page">
+  <div class="remote-page" :class="{ full: fullscreen }">
     <div class="page-head">
       <div>
         <h1>远程终端</h1>
-        <p>用账号密码或登录证书连接 SSH 主机，打开终端，并按电脑文件的方式访问远程文件夹。</p>
+        <p>连接 SSH 主机后可以开终端、看文件夹，并采样这台机器的 CPU、内存和进程。</p>
       </div>
       <div class="head-actions">
         <button class="btn ghost" :disabled="loading" @click="load">刷新</button>
@@ -13,12 +13,13 @@
     </div>
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
     <div v-if="notice" class="card card-pad" style="margin-bottom:10px">{{ notice }}</div>
-    <div class="remote-body">
-      <aside class="card remote-side">
+    <div class="remote-body" :class="{ 'side-off': !sideOpen }">
+      <aside class="card remote-side" :class="{ collapsed: !sideOpen }">
         <div class="remote-tools">
-          <input v-model="keyword" class="search" placeholder="搜索名称、主机或用户名" />
+          <button type="button" class="btn ghost remote-fold" :aria-label="sideOpen ? '收起会话' : '展开会话'" @click="toggleSide">{{ sideOpen ? '收起' : '会话' }}</button>
+          <input v-show="sideOpen" v-model="keyword" class="search" placeholder="搜索名称、主机或用户名" />
         </div>
-        <div class="remote-list">
+        <div v-show="sideOpen" class="remote-list">
           <div v-for="item in filtered" :key="item.id" class="remote-item" :class="{ on: session && session.hostId === item.id }">
             <button type="button" class="remote-key" @click="connectHost(item)">
               <b>{{ item.name }}</b>
@@ -40,13 +41,81 @@
           <div class="remote-switch">
             <button type="button" class="btn ghost" :class="{ on: pane === 'term' }" @click="showTerm">终端</button>
             <button type="button" class="btn ghost" :class="{ on: pane === 'files' }" @click="pane = 'files'">文件夹</button>
-            <span class="demo-note" style="margin:0">{{ session.username }}@{{ session.host }}:{{ session.port }}</span>
+            <button type="button" class="btn ghost" :class="{ on: pane === 'monitor' }" @click="pane = 'monitor'">监控</button>
+            <span class="demo-note remote-who">{{ session.username }}@{{ session.host }}:{{ session.port }}</span>
+            <span v-if="stats && !stats.message" class="remote-chip">CPU {{ Number(stats.cpuPercent || 0).toFixed(0) }}% · 内存 {{ Number(stats.memPercent || 0).toFixed(0) }}%</span>
+            <button v-if="pane === 'term'" type="button" class="btn ghost" @click="openCurrentFolder">当前目录</button>
+            <button type="button" class="btn ghost" @click="toggleFull">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
             <button type="button" class="btn ghost" @click="reconnect">重新连接</button>
             <button type="button" class="btn ghost" @click="disconnect">断开</button>
           </div>
           <div class="remote-stage">
             <div v-show="pane === 'term'" id="remote-term" class="term-host remote-term"></div>
-            <Files v-if="pane === 'files'" :key="session.sessionId" embedded write-perm="remote.use" :api-base="filesBase" />
+            <Files v-if="pane === 'files'" :key="session.sessionId + ':' + folderToken" embedded write-perm="remote.use" :api-base="filesBase" :initial-path="folderPath" />
+            <div v-if="pane === 'monitor'" class="remote-monitor">
+              <p v-if="statsError" class="error">{{ statsError }}</p>
+              <p v-else-if="!stats" class="empty">正在读取这台主机的资源…</p>
+              <template v-else>
+                <p v-if="stats.message" class="demo-note">{{ stats.message }}</p>
+                <div class="meters">
+                  <div class="card meter">
+                    <div class="label"><Icon name="cpu" /> CPU</div>
+                    <div class="value">{{ Number(stats.cpuPercent || 0).toFixed(1) }}<small>%</small></div>
+                    <div class="meta">{{ stats.cpuCount || 1 }} 核 · 负载 {{ Number(stats.load1 || 0).toFixed(2) }} / {{ Number(stats.load5 || 0).toFixed(2) }} / {{ Number(stats.load15 || 0).toFixed(2) }}</div>
+                    <span class="bar" :class="tone(stats.cpuPercent)"><i :style="{ width: Math.min(stats.cpuPercent || 0, 100) + '%' }"></i></span>
+                  </div>
+                  <div class="card meter">
+                    <div class="label"><Icon name="mem" /> 内存</div>
+                    <div class="value">{{ Number(stats.memPercent || 0).toFixed(1) }}<small>%</small></div>
+                    <div class="meta">{{ bytes(stats.memUsed) }} / {{ bytes(stats.memTotal) }}<template v-if="stats.swapTotal"> · 交换 {{ Number(stats.swapPercent || 0).toFixed(1) }}%</template></div>
+                    <span class="bar" :class="tone(stats.memPercent)"><i :style="{ width: Math.min(stats.memPercent || 0, 100) + '%' }"></i></span>
+                  </div>
+                  <div class="card meter">
+                    <div class="label"><Icon name="disk" /> 磁盘</div>
+                    <div class="value">{{ rootDisk.percent.toFixed(1) }}<small>%</small></div>
+                    <div class="meta">{{ bytes(rootDisk.used) }} / {{ bytes(rootDisk.total) }} · {{ rootDisk.path || '/' }}</div>
+                    <span class="bar" :class="tone(rootDisk.percent)"><i :style="{ width: Math.min(rootDisk.percent || 0, 100) + '%' }"></i></span>
+                  </div>
+                </div>
+                <div class="card table-wrap" style="margin-bottom:12px">
+                  <h2 style="padding:14px 16px 0">磁盘分区</h2>
+                  <table>
+                    <thead><tr><th>挂载点</th><th>类型</th><th>已用</th><th>容量</th><th>使用率</th></tr></thead>
+                    <tbody>
+                      <tr v-for="disk in stats.disks || []" :key="disk.path">
+                        <td>{{ disk.path }}</td>
+                        <td>{{ disk.fsType || '-' }}</td>
+                        <td>{{ bytes(disk.used) }}</td>
+                        <td>{{ bytes(disk.total) }}</td>
+                        <td><span class="bar" :class="tone(disk.percent)"><i :style="{ width: Math.min(disk.percent || 0, 100) + '%' }"></i></span><span class="pct">{{ Number(disk.percent || 0).toFixed(1) }}%</span></td>
+                      </tr>
+                      <tr v-if="!(stats.disks || []).length"><td colspan="5" class="empty">没有读到磁盘</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="card table-wrap">
+                  <div class="card-title" style="padding:14px 16px 0">
+                    <div>
+                      <h2>进程</h2>
+                      <p>{{ stats.hostname || session.host }} · 已运行 {{ uptimeText(stats.uptime) }} · 每 4 秒刷新</p>
+                    </div>
+                  </div>
+                  <table>
+                    <thead><tr><th>PID</th><th>用户</th><th>进程</th><th>CPU</th><th>内存</th></tr></thead>
+                    <tbody>
+                      <tr v-for="row in stats.processes || []" :key="row.pid">
+                        <td class="pct">{{ row.pid }}</td>
+                        <td>{{ row.user || '-' }}</td>
+                        <td>{{ row.name || '-' }}</td>
+                        <td class="pct">{{ Number(row.cpuPercent || 0).toFixed(1) }}%</td>
+                        <td class="pct">{{ bytes(row.memBytes) }} · {{ Number(row.memPercent || 0).toFixed(1) }}%</td>
+                      </tr>
+                      <tr v-if="!(stats.processes || []).length"><td colspan="5" class="empty">没有读到进程</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+            </div>
           </div>
         </template>
       </section>
@@ -146,7 +215,16 @@
         </label>
         <form class="stack" @submit.prevent="addKey">
           <label class="field"><span>名称</span><input v-model="keyForm.name" class="text" maxlength="80" required /></label>
-          <label class="field"><span>私钥</span><textarea v-model="keyForm.privateKey" class="text" rows="5" placeholder="粘贴 OpenSSH 或 PEM 私钥"></textarea></label>
+          <div class="field">
+            <span>私钥</span>
+            <div class="remote-upload">
+              <button type="button" class="btn ghost" @click="keyFile.click()">上传私钥</button>
+              <small v-if="keyFileName">已选择 {{ keyFileName }}</small>
+              <small v-else>也可以把 OpenSSH 或 PEM 私钥贴在下面</small>
+            </div>
+            <textarea v-model="keyForm.privateKey" class="text" rows="5" placeholder="粘贴 OpenSSH 或 PEM 私钥"></textarea>
+            <input ref="keyFile" type="file" hidden @change="onKeyFile" />
+          </div>
           <label class="field"><span>私钥口令</span><input v-model="keyForm.passphrase" class="text" type="password" autocomplete="new-password" placeholder="私钥没有口令就留空" /></label>
           <p v-if="dialogError" class="error">{{ dialogError }}</p>
           <div class="head-actions">
@@ -169,7 +247,7 @@ import '@xterm/xterm/css/xterm.css'
 import Files from './Files.vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../api'
-import { isDemo } from '../format'
+import { bytes, isDemo } from '../format'
 import { can } from '../session'
 
 const hosts = ref([])
@@ -188,6 +266,16 @@ const keyForm = ref({ name: '', privateKey: '', passphrase: '' })
 const selectedKey = ref(null)
 const exported = ref('')
 const ask = ref(null)
+const sideOpen = ref(localStorage.getItem('nwatch_remote_side') !== '0')
+const fullscreen = ref(false)
+const folderPath = ref('')
+const folderToken = ref(0)
+const stats = ref(null)
+const statsError = ref('')
+const keyFile = ref(null)
+const keyFileName = ref('')
+let statsTimer = 0
+let statsBusy = false
 
 const term = { term: null, fit: null, socket: null, observer: null }
 let disposed = false
@@ -199,17 +287,27 @@ const filtered = computed(() => {
   return hosts.value.filter((item) => !q || [item.name, item.host, item.username, item.keyName].join(' ').toLowerCase().includes(q))
 })
 const filesBase = computed(() => (session.value ? `/api/remote/sessions/${session.value.sessionId}/files` : '/api/files'))
+const rootDisk = computed(() => {
+  const disks = stats.value?.disks || []
+  return disks.find((item) => item.path === '/') || disks[0] || { path: '/', percent: 0, used: 0, total: 0 }
+})
 
 watch(pane, async (value) => {
+  if (value === 'monitor' && isDemo()) showDemoStats()
   if (value !== 'term') return
   await nextTick()
   term.fit?.fit()
   term.term?.focus()
 })
 
-onMounted(load)
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  load()
+})
 onBeforeUnmount(() => {
   disposed = true
+  window.removeEventListener('keydown', onKeydown)
+  stopStats()
   destroyTerm()
 })
 
@@ -255,6 +353,7 @@ function closeKeys() {
   if (busy.value) return
   keyOpen.value = false
   exported.value = ''
+  keyFileName.value = ''
   dialogError.value = ''
 }
 
@@ -360,10 +459,12 @@ async function openSession(data) {
   mountTerm()
   if (isDemo() || data.sessionId === 'demo') {
     term.term?.writeln('演示模式不会连接远程主机。')
-    term.term?.writeln('登录后可以保存会话，用密码或证书连接，并浏览远程文件夹。')
+    term.term?.writeln('登录后可以保存会话，用密码或证书连接，浏览远程文件夹，并查看资源监控。')
+    showDemoStats()
     return
   }
   await openSocket(data.ticket)
+  startStats()
 }
 
 function mountTerm() {
@@ -458,6 +559,10 @@ async function reconnect() {
 
 async function disconnect() {
   const id = session.value?.sessionId
+  stopStats()
+  stats.value = null
+  folderPath.value = ''
+  fullscreen.value = false
   destroyTerm()
   session.value = null
   pane.value = 'term'
@@ -487,6 +592,134 @@ function destroyTerm() {
   term.observer = null
 }
 
+function toggleSide() {
+  sideOpen.value = !sideOpen.value
+  localStorage.setItem('nwatch_remote_side', sideOpen.value ? '1' : '0')
+  nextTick(() => term.fit?.fit())
+}
+
+function toggleFull() {
+  fullscreen.value = !fullscreen.value
+  nextTick(() => term.fit?.fit())
+}
+
+function onKeydown(event) {
+  if (event.key !== 'Escape' || !fullscreen.value) return
+  if (hostForm.value || keyOpen.value || ask.value) return
+  fullscreen.value = false
+  nextTick(() => term.fit?.fit())
+}
+
+function tone(value) {
+  const n = Number(value) || 0
+  if (n >= 90) return 'bad'
+  if (n >= 70) return 'warn'
+  return ''
+}
+
+function uptimeText(sec) {
+  const n = Math.floor(Number(sec) || 0)
+  const days = Math.floor(n / 86400)
+  const hours = Math.floor((n % 86400) / 3600)
+  const minutes = Math.floor((n % 3600) / 60)
+  if (days) return `${days} 天 ${hours} 小时`
+  if (hours) return `${hours} 小时 ${minutes} 分钟`
+  return `${minutes} 分钟`
+}
+
+function showDemoStats() {
+  stats.value = {
+    hostname: 'demo',
+    cpuCount: 4,
+    cpuPercent: 18.4,
+    memPercent: 46.2,
+    memUsed: 7.4e9,
+    memTotal: 16e9,
+    swapTotal: 0,
+    swapPercent: 0,
+    load1: 0.42,
+    load5: 0.38,
+    load15: 0.31,
+    uptime: 86400 * 3 + 3600,
+    disks: [
+      { path: '/', fsType: 'ext4', used: 48e9, total: 80e9, percent: 61 },
+      { path: '/data', fsType: 'xfs', used: 120e9, total: 400e9, percent: 30 },
+    ],
+    processes: [
+      { pid: 1, user: 'root', name: 'systemd', cpuPercent: 0.1, memPercent: 0.4, memBytes: 12e6 },
+      { pid: 842, user: 'ops', name: 'sshd', cpuPercent: 0.4, memPercent: 0.8, memBytes: 18e6 },
+    ],
+  }
+  statsError.value = ''
+}
+
+function startStats() {
+  stopStats()
+  pullStats()
+  statsTimer = window.setInterval(pullStats, 4000)
+}
+
+function stopStats() {
+  if (statsTimer) window.clearInterval(statsTimer)
+  statsTimer = 0
+}
+
+async function pullStats() {
+  if (disposed || !session.value || session.value.sessionId === 'demo' || statsBusy) return
+  statsBusy = true
+  try {
+    const data = await api('/api/remote/sessions/' + session.value.sessionId + '/stats')
+    if (session.value) {
+      stats.value = data
+      statsError.value = ''
+    }
+  } catch (err) {
+    statsError.value = err.message
+  } finally {
+    statsBusy = false
+  }
+}
+
+async function openCurrentFolder() {
+  if (!session.value) return
+  if (isDemo() || session.value.sessionId === 'demo') {
+    folderPath.value = '/home'
+    folderToken.value += 1
+    pane.value = 'files'
+    return
+  }
+  error.value = ''
+  try {
+    const data = await api('/api/remote/sessions/' + session.value.sessionId + '/cwd')
+    folderPath.value = data.path || '/'
+    folderToken.value += 1
+    pane.value = 'files'
+  } catch (err) {
+    error.value = err.message
+  }
+}
+
+async function onKeyFile(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  if (file.size > 64 * 1024) {
+    dialogError.value = '私钥文件过大'
+    return
+  }
+  const text = await file.text()
+  if (!/PRIVATE KEY|OPENSSH PRIVATE/.test(text)) {
+    dialogError.value = '请上传 OpenSSH 或 PEM 私钥文件'
+    return
+  }
+  keyForm.value.privateKey = text
+  keyFileName.value = file.name
+  if (!keyForm.value.name.trim()) {
+    keyForm.value.name = file.name.replace(/\.(pem|key)$/i, '')
+  }
+  dialogError.value = ''
+}
+
 async function showTerm() {
   pane.value = 'term'
   await nextTick()
@@ -507,6 +740,7 @@ async function addKey() {
       body: { name: keyForm.value.name, privateKey: keyForm.value.privateKey, passphrase: keyForm.value.passphrase },
     })
     keyForm.value = { name: '', privateKey: '', passphrase: '' }
+    keyFileName.value = ''
     selectedKey.value = created
     await load()
     notice.value = '已添加证书。列表不显示私钥。'
