@@ -67,6 +67,7 @@ foreach ($Target in $Targets) {
     Copy-Item -Recurse (Join-Path $RepoRoot "configs") (Join-Path $PkgDir "configs")
     if ($GOOS -eq "linux") {
         Copy-Item (Join-Path $RepoRoot "scripts/install-linux.sh") $PkgDir
+        Copy-Item (Join-Path $RepoRoot "scripts/nwatch.sh") $PkgDir
     }
     $Notes = "版本：$Version`n提交：$Commit`n构建时间：$BuildTime`n目标：$Target`n"
     Set-Content -Path (Join-Path $PkgDir "RELEASE.txt") -Value $Notes

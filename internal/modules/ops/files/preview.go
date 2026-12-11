@@ -58,7 +58,7 @@ type Preview struct {
 }
 
 // Preview 读取可以在页面上展示的内容。
-func (s *Service) Preview(path string) (Preview, error) {
+func (s *Manager) Preview(path string) (Preview, error) {
 	full, _, err := s.openInfo(path)
 	if err != nil {
 		return Preview{}, err
@@ -131,7 +131,7 @@ func KindOf(name string) string { return kindOf(name) }
 func MimeOf(name string) string { return mimeOf(name) }
 
 // OpenRaw 打开图片或 PDF，供页面内嵌预览。调用方负责关闭文件。
-func (s *Service) OpenRaw(path string) (*os.File, os.FileInfo, error) {
+func (s *Manager) OpenRaw(path string) (*os.File, os.FileInfo, error) {
 	full, info, err := s.openInfo(path)
 	if err != nil {
 		return nil, nil, err
@@ -153,7 +153,7 @@ func (s *Service) OpenRaw(path string) (*os.File, os.FileInfo, error) {
 	return file, info, nil
 }
 
-func (s *Service) openInfo(path string) (string, os.FileInfo, error) {
+func (s *Manager) openInfo(path string) (string, os.FileInfo, error) {
 	if !s.enabled {
 		return "", nil, ErrDisabled
 	}

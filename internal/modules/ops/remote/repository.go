@@ -28,6 +28,18 @@ func (r *Repository) ListHosts(q string) ([]Host, error) {
 	return rows, err
 }
 
+func (r *Repository) HostsByName(name string) ([]Host, error) {
+	var rows []Host
+	err := r.db.Where("name = ?", name).Find(&rows).Error
+	return rows, err
+}
+
+func (r *Repository) Transaction(fn func(tx *Repository) error) error {
+	return r.db.Transaction(func(db *gorm.DB) error {
+		return fn(&Repository{db: db})
+	})
+}
+
 func (r *Repository) GetHost(id uint) (Host, error) {
 	var row Host
 	err := r.db.First(&row, id).Error
@@ -68,6 +80,15 @@ func (r *Repository) ListKeys(q string) ([]Key, error) {
 	var rows []Key
 	err := tx.Find(&rows).Error
 	return rows, err
+}
+
+func (r *Repository) KeyByName(name string) (Key, error) {
+	var row Key
+	err := r.db.Where("name = ?", name).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Key{}, ErrNotFound
+	}
+	return row, err
 }
 
 func (r *Repository) GetKey(id uint) (Key, error) {

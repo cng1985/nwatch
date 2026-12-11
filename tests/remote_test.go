@@ -290,6 +290,100 @@ func restartSSH(t *testing.T, old *sshfixture.Server, opts sshfixture.Options) *
 	return nil
 }
 
+func TestRemoteHostImportExport(t *testing.T) {
+	s := newTestServer(t)
+	token := login(t, s)
+	rec := do(t, s, http.MethodPost, "/api/remote/keys/generate", token, map[string]any{"name": "运维证书", "type": "ed25519"})
+	key := remoteData[map[string]any](t, rec)
+	rec = do(t, s, http.MethodPost, "/api/remote/hosts", token, map[string]any{
+		"name": "密码机", "host": "10.0.0.8", "port": 22, "username": "ops",
+		"authMode": "password", "password": "secret-host-1",
+	})
+	remoteData[map[string]any](t, rec)
+	rec = do(t, s, http.MethodPost, "/api/remote/hosts", token, map[string]any{
+		"name": "证书机", "host": "10.0.0.9", "port": 2222, "username": "root",
+		"authMode": "key", "keyId": int(key["id"].(float64)),
+	})
+	remoteData[map[string]any](t, rec)
+
+	rec = do(t, s, http.MethodGet, "/api/remote/hosts/export", token, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), "nwatch-remote-hosts.json") {
+		t.Fatalf("export %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatal("export content type would be treated as an API error by the browser")
+	}
+	var file struct {
+		Version int              `json:"version"`
+		Hosts   []map[string]any `json:"hosts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
+		t.Fatal(err)
+	}
+	if file.Version != 1 || len(file.Hosts) != 2 {
+		t.Fatalf("file %#v", file)
+	}
+	var passwordHost, keyHost map[string]any
+	for _, item := range file.Hosts {
+		switch item["name"] {
+		case "密码机":
+			passwordHost = item
+		case "证书机":
+			keyHost = item
+		}
+	}
+	if passwordHost["password"] != "secret-host-1" || keyHost["keyName"] != "运维证书" || keyHost["password"] != nil {
+		t.Fatalf("exported hosts %#v %#v", passwordHost, keyHost)
+	}
+	exported := rec.Body.Bytes()
+	rec = do(t, s, http.MethodGet, "/api/remote/hosts", token, nil)
+	if strings.Contains(rec.Body.String(), "secret-host-1") {
+		t.Fatal("host list leaked the password")
+	}
+	listed := remoteData[[]map[string]any](t, rec)
+	for _, item := range listed {
+		remoteData[map[string]bool](t, do(t, s, http.MethodDelete, "/api/remote/hosts/"+strconv.Itoa(int(item["id"].(float64))), token, nil))
+	}
+
+	stats := remoteData[map[string]any](t, do(t, s, http.MethodPost, "/api/remote/hosts/import", token, json.RawMessage(exported)))
+	if stats["created"] != float64(2) || stats["updated"] != float64(0) {
+		t.Fatalf("import %#v", stats)
+	}
+	listed = remoteData[[]map[string]any](t, do(t, s, http.MethodGet, "/api/remote/hosts", token, nil))
+	if len(listed) != 2 {
+		t.Fatalf("imported %#v", listed)
+	}
+	for _, item := range listed {
+		if item["name"] == "密码机" && item["hasPassword"] != true {
+			t.Fatalf("password not restored %#v", item)
+		}
+		if item["name"] == "证书机" && item["keyName"] != "运维证书" {
+			t.Fatalf("key not restored %#v", item)
+		}
+	}
+	for i := range file.Hosts {
+		if file.Hosts[i]["name"] == "密码机" {
+			file.Hosts[i]["port"] = 2200
+			file.Hosts[i]["password"] = ""
+		}
+	}
+	again := remoteData[map[string]any](t, do(t, s, http.MethodPost, "/api/remote/hosts/import", token, file))
+	if again["created"] != float64(0) || again["updated"] != float64(2) {
+		t.Fatalf("update %#v", again)
+	}
+	listed = remoteData[[]map[string]any](t, do(t, s, http.MethodGet, "/api/remote/hosts", token, nil))
+	for _, item := range listed {
+		if item["name"] == "密码机" && (item["port"] != float64(2200) || item["hasPassword"] != true) {
+			t.Fatalf("empty password should keep the saved one %#v", item)
+		}
+	}
+	assertCode(t, do(t, s, http.MethodPost, "/api/remote/hosts/import", token, map[string]any{"version": 2, "hosts": file.Hosts}), 400)
+	assertCode(t, do(t, s, http.MethodPost, "/api/remote/hosts/import", token, map[string]any{
+		"version": 1,
+		"hosts":   []map[string]any{file.Hosts[0], file.Hosts[0]},
+	}), 400)
+}
+
 func remoteData[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var body struct {

@@ -9,13 +9,13 @@ import (
 // Module 注册电脑文件夹。
 var Module = fx.Module("files",
 	fx.Provide(
-		newService,
+		newManager,
 		NewResource,
 		fx.Annotate(NewController, fx.As(new(routing.Registrar)), fx.ResultTags(`group:"registrars"`)),
 	),
 )
 
-func newService(cfg *config.Config) *Service {
+func newManager(cfg *config.Config) *Manager {
 	max := int64(2) << 30
 	roots := []string(nil)
 	data := ""

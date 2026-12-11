@@ -23,7 +23,7 @@ type UploadResult struct {
 }
 
 // BeginUpload 确认目标目录存在且可写范围合法。
-func (s *Service) BeginUpload(dir string) (*Upload, error) {
+func (s *Manager) BeginUpload(dir string) (*Upload, error) {
 	if !s.enabled {
 		return nil, ErrDisabled
 	}

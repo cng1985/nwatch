@@ -48,6 +48,8 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	use := middleware.Permit("remote.use")
 	authed.GET("/remote", read, ctl.info)
 	authed.GET("/remote/hosts", read, ctl.hosts)
+	authed.GET("/remote/hosts/export", write, ctl.exportHosts)
+	authed.POST("/remote/hosts/import", write, ctl.importHosts)
 	authed.POST("/remote/hosts", write, ctl.createHost)
 	authed.PUT("/remote/hosts/:id", write, ctl.updateHost)
 	authed.DELETE("/remote/hosts/:id", write, ctl.deleteHost)
@@ -95,8 +97,37 @@ func (ctl *Controller) hosts(c *gin.Context) {
 	response.SuccessResponse(c, result)
 }
 
+func (ctl *Controller) exportHosts(c *gin.Context) {
+	data, err := ctl.resource.ExportHosts(c.Request.Context())
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="nwatch-remote-hosts.json"`)
+	c.Data(http.StatusOK, "application/octet-stream", data)
+}
+
+func (ctl *Controller) importHosts(c *gin.Context) {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil || len(body) == 0 {
+		response.HandleError(c, errors.BadRequest("导入文件是空的"))
+		return
+	}
+	var file HostFile
+	if err := json.Unmarshal(body, &file); err != nil {
+		response.HandleError(c, errors.BadRequest("导入文件不是主机列表"))
+		return
+	}
+	result, err := ctl.resource.ImportHosts(c.Request.Context(), usernameOf(c), &file)
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
 func (ctl *Controller) createHost(c *gin.Context) {
-	var input HostInput
+	var input HostRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -114,7 +145,7 @@ func (ctl *Controller) updateHost(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input HostInput
+	var input HostRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -150,7 +181,7 @@ func (ctl *Controller) keys(c *gin.Context) {
 }
 
 func (ctl *Controller) createKey(c *gin.Context) {
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -164,7 +195,7 @@ func (ctl *Controller) createKey(c *gin.Context) {
 }
 
 func (ctl *Controller) generateKey(c *gin.Context) {
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -195,7 +226,7 @@ func (ctl *Controller) renameKey(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -222,7 +253,7 @@ func (ctl *Controller) deleteKey(c *gin.Context) {
 }
 
 func (ctl *Controller) connect(c *gin.Context) {
-	var input ConnectInput
+	var input ConnectRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return

@@ -13,40 +13,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Info 是远程终端页面需要的开关。
-type Info struct {
-	Enabled        bool `json:"enabled"`
-	MaxSessions    int  `json:"maxSessions"`
-	IdleTimeoutSec int  `json:"idleTimeoutSec"`
-	MaxLifetimeSec int  `json:"maxLifetimeSec"`
-}
-
-// HostInput 是新建或修改会话的参数。
-type HostInput struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	AuthMode string `json:"authMode"`
-	Password string `json:"password"`
-	KeyID    uint   `json:"keyId"`
-}
-
-// KeyInput 是新建或生成证书的参数。
-type KeyInput struct {
-	Name       string `json:"name"`
-	PrivateKey string `json:"privateKey"`
-	Passphrase string `json:"passphrase"`
-	Type       string `json:"type"`
-}
-
-// ConnectInput 是打开远程会话的参数。
-type ConnectInput struct {
-	HostID        uint   `json:"hostId"`
-	Password      string `json:"password"`
-	AcceptHostKey bool   `json:"acceptHostKey"`
-}
-
 // Resource 编排远程会话和证书。
 type Resource struct {
 	hub *Hub
@@ -66,10 +32,10 @@ func (r *Resource) Info(context.Context) (response.Response[Info], error) {
 	}), nil
 }
 
-func (r *Resource) ListHosts(_ context.Context, q string) (response.Response[[]HostView], error) {
+func (r *Resource) ListHosts(_ context.Context, q string) (response.Response[[]HostResponse], error) {
 	rows, err := r.hub.repo.ListHosts(q)
 	if err != nil {
-		return response.Response[[]HostView]{}, errors.Unavailable("读取远程会话失败")
+		return response.Response[[]HostResponse]{}, errors.Unavailable("读取远程会话失败")
 	}
 	ids := make([]uint, 0, len(rows))
 	for _, row := range rows {
@@ -79,35 +45,35 @@ func (r *Resource) ListHosts(_ context.Context, q string) (response.Response[[]H
 	}
 	names, err := r.hub.repo.KeyNames(ids)
 	if err != nil {
-		return response.Response[[]HostView]{}, errors.Unavailable("读取远程会话失败")
+		return response.Response[[]HostResponse]{}, errors.Unavailable("读取远程会话失败")
 	}
-	out := make([]HostView, 0, len(rows))
+	out := make([]HostResponse, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, row.View(names[row.KeyID]))
 	}
 	return response.OK(out), nil
 }
 
-func (r *Resource) CreateHost(ctx context.Context, owner string, input *HostInput) (response.Response[HostView], error) {
+func (r *Resource) CreateHost(ctx context.Context, owner string, input *HostRequest) (response.Response[HostResponse], error) {
 	row, err := r.prepareHost(Host{}, input, true)
 	if err != nil {
-		return response.Response[HostView]{}, err
+		return response.Response[HostResponse]{}, err
 	}
 	row.CreatedBy = owner
 	if err := r.hub.repo.SaveHost(&row); err != nil {
-		return response.Response[HostView]{}, errors.Unavailable("保存远程会话失败")
+		return response.Response[HostResponse]{}, errors.Unavailable("保存远程会话失败")
 	}
 	return response.OK(row.View(r.keyName(row.KeyID))), nil
 }
 
-func (r *Resource) UpdateHost(_ context.Context, id uint, input *HostInput) (response.Response[HostView], error) {
+func (r *Resource) UpdateHost(_ context.Context, id uint, input *HostRequest) (response.Response[HostResponse], error) {
 	current, err := r.hub.repo.GetHost(id)
 	if err != nil {
-		return response.Response[HostView]{}, mapMissing(err)
+		return response.Response[HostResponse]{}, mapMissing(err)
 	}
 	row, err := r.prepareHost(current, input, false)
 	if err != nil {
-		return response.Response[HostView]{}, err
+		return response.Response[HostResponse]{}, err
 	}
 	row.ID = current.ID
 	row.CreatedAt = current.CreatedAt
@@ -120,7 +86,7 @@ func (r *Resource) UpdateHost(_ context.Context, id uint, input *HostInput) (res
 		row.HostKeyType = current.HostKeyType
 	}
 	if err := r.hub.repo.SaveHost(&row); err != nil {
-		return response.Response[HostView]{}, errors.Unavailable("保存远程会话失败")
+		return response.Response[HostResponse]{}, errors.Unavailable("保存远程会话失败")
 	}
 	return response.OK(row.View(r.keyName(row.KeyID))), nil
 }
@@ -136,98 +102,98 @@ func (r *Resource) DeleteHost(_ context.Context, id uint) (response.Response[map
 	return response.OK(map[string]bool{"deleted": true}), nil
 }
 
-func (r *Resource) ListKeys(_ context.Context, q string) (response.Response[[]KeyView], error) {
+func (r *Resource) ListKeys(_ context.Context, q string) (response.Response[[]KeyResponse], error) {
 	rows, err := r.hub.repo.ListKeys(q)
 	if err != nil {
-		return response.Response[[]KeyView]{}, errors.Unavailable("读取登录证书失败")
+		return response.Response[[]KeyResponse]{}, errors.Unavailable("读取登录证书失败")
 	}
-	out := make([]KeyView, 0, len(rows))
+	out := make([]KeyResponse, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, row.View())
 	}
 	return response.OK(out), nil
 }
 
-func (r *Resource) CreateKey(_ context.Context, owner string, input *KeyInput) (response.Response[KeyView], error) {
+func (r *Resource) CreateKey(_ context.Context, owner string, input *KeyRequest) (response.Response[KeyResponse], error) {
 	if input == nil {
-		return response.Response[KeyView]{}, errors.BadRequest("请求格式不正确")
+		return response.Response[KeyResponse]{}, errors.BadRequest("请求格式不正确")
 	}
 	name, err := cleanName(input.Name)
 	if err != nil {
-		return response.Response[KeyView]{}, err
+		return response.Response[KeyResponse]{}, err
 	}
 	if len(input.PrivateKey) == 0 || len(input.PrivateKey) > 64*1024 || len(input.Passphrase) > 256 {
-		return response.Response[KeyView]{}, errors.BadRequest("私钥无法读取，请检查内容和口令")
+		return response.Response[KeyResponse]{}, errors.BadRequest("私钥无法读取，请检查内容和口令")
 	}
 	privatePEM, public, fingerprint, keyType, err := parsePrivate(input.PrivateKey, input.Passphrase)
 	if err != nil {
-		return response.Response[KeyView]{}, errors.BadRequest("私钥无法读取，请检查内容和口令")
+		return response.Response[KeyResponse]{}, errors.BadRequest("私钥无法读取，请检查内容和口令")
 	}
 	sealed, err := seal(r.hub.secret, privatePEM)
 	if err != nil {
-		return response.Response[KeyView]{}, errors.Internal("保存登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Internal("保存登录证书失败")
 	}
 	row := Key{Name: name, Type: keyType, Fingerprint: fingerprint, Public: public, PrivateEnc: sealed, CreatedBy: owner}
 	if err := r.hub.repo.SaveKey(&row); err != nil {
 		if isDuplicate(err) {
-			return response.Response[KeyView]{}, errors.Conflict("已有同名证书")
+			return response.Response[KeyResponse]{}, errors.Conflict("已有同名证书")
 		}
-		return response.Response[KeyView]{}, errors.Unavailable("保存登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Unavailable("保存登录证书失败")
 	}
 	return response.OK(row.View()), nil
 }
 
-func (r *Resource) GenerateKey(_ context.Context, owner string, input *KeyInput) (response.Response[KeyView], error) {
+func (r *Resource) GenerateKey(_ context.Context, owner string, input *KeyRequest) (response.Response[KeyResponse], error) {
 	if input == nil {
-		input = &KeyInput{}
+		input = &KeyRequest{}
 	}
 	name, err := cleanName(input.Name)
 	if err != nil {
-		return response.Response[KeyView]{}, err
+		return response.Response[KeyResponse]{}, err
 	}
 	kind := strings.ToLower(strings.TrimSpace(input.Type))
 	if kind == "" {
 		kind = "ed25519"
 	}
 	if kind != "ed25519" && kind != "rsa" {
-		return response.Response[KeyView]{}, errors.BadRequest("只支持 Ed25519 和 RSA 证书")
+		return response.Response[KeyResponse]{}, errors.BadRequest("只支持 Ed25519 和 RSA 证书")
 	}
 	privatePEM, public, fingerprint, keyType, err := generatePrivate(kind, name)
 	if err != nil {
-		return response.Response[KeyView]{}, errors.Unavailable("生成登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Unavailable("生成登录证书失败")
 	}
 	sealed, err := seal(r.hub.secret, privatePEM)
 	if err != nil {
-		return response.Response[KeyView]{}, errors.Internal("保存登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Internal("保存登录证书失败")
 	}
 	row := Key{Name: name, Type: keyType, Fingerprint: fingerprint, Public: public, PrivateEnc: sealed, CreatedBy: owner}
 	if err := r.hub.repo.SaveKey(&row); err != nil {
 		if isDuplicate(err) {
-			return response.Response[KeyView]{}, errors.Conflict("已有同名证书")
+			return response.Response[KeyResponse]{}, errors.Conflict("已有同名证书")
 		}
-		return response.Response[KeyView]{}, errors.Unavailable("保存登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Unavailable("保存登录证书失败")
 	}
 	return response.OK(row.View()), nil
 }
 
-func (r *Resource) RenameKey(_ context.Context, id uint, input *KeyInput) (response.Response[KeyView], error) {
+func (r *Resource) RenameKey(_ context.Context, id uint, input *KeyRequest) (response.Response[KeyResponse], error) {
 	if input == nil {
-		return response.Response[KeyView]{}, errors.BadRequest("请求格式不正确")
+		return response.Response[KeyResponse]{}, errors.BadRequest("请求格式不正确")
 	}
 	row, err := r.hub.repo.GetKey(id)
 	if err != nil {
-		return response.Response[KeyView]{}, mapMissing(err)
+		return response.Response[KeyResponse]{}, mapMissing(err)
 	}
 	name, err := cleanName(input.Name)
 	if err != nil {
-		return response.Response[KeyView]{}, err
+		return response.Response[KeyResponse]{}, err
 	}
 	row.Name = name
 	if err := r.hub.repo.SaveKey(&row); err != nil {
 		if isDuplicate(err) {
-			return response.Response[KeyView]{}, errors.Conflict("已有同名证书")
+			return response.Response[KeyResponse]{}, errors.Conflict("已有同名证书")
 		}
-		return response.Response[KeyView]{}, errors.Unavailable("保存登录证书失败")
+		return response.Response[KeyResponse]{}, errors.Unavailable("保存登录证书失败")
 	}
 	return response.OK(row.View()), nil
 }
@@ -262,24 +228,24 @@ func (r *Resource) DeleteKey(_ context.Context, id uint) (response.Response[map[
 	return response.OK(map[string]bool{"deleted": true}), nil
 }
 
-func (r *Resource) Connect(_ context.Context, owner string, input *ConnectInput) (response.Response[ConnectResult], error) {
+func (r *Resource) Connect(_ context.Context, owner string, input *ConnectRequest) (response.Response[ConnectResponse], error) {
 	if !r.hub.opts.Enabled {
-		return response.Response[ConnectResult]{}, errors.Forbidden(ErrDisabled.Error())
+		return response.Response[ConnectResponse]{}, errors.Forbidden(ErrDisabled.Error())
 	}
 	if input == nil || input.HostID == 0 {
-		return response.Response[ConnectResult]{}, errors.BadRequest("请选择要连接的主机")
+		return response.Response[ConnectResponse]{}, errors.BadRequest("请选择要连接的主机")
 	}
 	host, err := r.hub.repo.GetHost(input.HostID)
 	if err != nil {
-		return response.Response[ConnectResult]{}, mapMissing(err)
+		return response.Response[ConnectResponse]{}, mapMissing(err)
 	}
 	auth, err := r.authMethods(host, input.Password)
 	if err != nil {
-		return response.Response[ConnectResult]{}, err
+		return response.Response[ConnectResponse]{}, err
 	}
 	outcome, err := dialSSH(host.Username, host.Address, host.Port, auth, host.HostKey, input.AcceptHostKey)
 	if needConfirm(err) {
-		return response.OK(ConnectResult{
+		return response.OK(ConnectResponse{
 			Status:      "confirm",
 			Changed:     outcome.changed,
 			Fingerprint: outcome.fingerprint,
@@ -292,19 +258,19 @@ func (r *Resource) Connect(_ context.Context, owner string, input *ConnectInput)
 		}), nil
 	}
 	if err != nil {
-		return response.Response[ConnectResult]{}, publicDialError(host.Address, err)
+		return response.Response[ConnectResponse]{}, publicDialError(host.Address, err)
 	}
 	fs, home := openSFTP(outcome.client, host.Address)
 	sessionID, ticket, err := r.hub.open(outcome.client, fs, home, host, owner)
 	if err != nil {
-		return response.Response[ConnectResult]{}, mapHub(err)
+		return response.Response[ConnectResponse]{}, mapHub(err)
 	}
 	if outcome.fingerprint != "" && outcome.fingerprint != host.HostKey {
 		if err := r.hub.repo.UpdateHostKey(host.ID, outcome.keyType, outcome.fingerprint); err != nil {
 			slog.Warn("保存主机密钥失败", "host", host.Address, "err", err.Error())
 		}
 	}
-	return response.OK(ConnectResult{
+	return response.OK(ConnectResponse{
 		Status:      "connected",
 		Fingerprint: outcome.fingerprint,
 		KeyType:     outcome.keyType,
@@ -318,7 +284,7 @@ func (r *Resource) Connect(_ context.Context, owner string, input *ConnectInput)
 	}), nil
 }
 
-func (r *Resource) prepareHost(current Host, input *HostInput, create bool) (Host, error) {
+func (r *Resource) prepareHost(current Host, input *HostRequest, create bool) (Host, error) {
 	if input == nil {
 		return Host{}, errors.BadRequest("请求格式不正确")
 	}

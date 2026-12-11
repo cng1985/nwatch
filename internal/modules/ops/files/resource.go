@@ -13,46 +13,12 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/response"
 )
 
-// ListSearch 是目录列表查询参数。
-type ListSearch struct {
-	Path   string `form:"path"`
-	Hidden string `form:"hidden"`
-}
-
-// MkdirRequest 是新建文件夹参数。
-type MkdirRequest struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
-}
-
-// RenameRequest 是重命名参数。
-type RenameRequest struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
-}
-
-// DeleteRequest 是删除参数。
-type DeleteRequest struct {
-	Paths []string `json:"paths"`
-}
-
-// DownloadRequest 是下载参数。
-type DownloadRequest struct {
-	Path  string   `json:"path"`
-	Paths []string `json:"paths"`
-}
-
-// PreviewSearch 是预览查询参数。
-type PreviewSearch struct {
-	Path string `form:"path"`
-}
-
 // Resource 编排电脑文件夹业务。
 type Resource struct {
-	svc *Service
+	svc *Manager
 }
 
-func NewResource(svc *Service) *Resource {
+func NewResource(svc *Manager) *Resource {
 	return &Resource{svc: svc}
 }
 

@@ -23,7 +23,7 @@ type Bundle struct {
 }
 
 // Bundle 整理要下载的路径。单个文件直接发送，文件夹或多个项目打包。
-func (s *Service) Bundle(paths []string) (Bundle, error) {
+func (s *Manager) Bundle(paths []string) (Bundle, error) {
 	if !s.enabled {
 		return Bundle{}, ErrDisabled
 	}

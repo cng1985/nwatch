@@ -33,7 +33,7 @@ internal/
     └── version/       版本信息
 configs/                application.yaml、application-dev.yaml、application-pro.yaml
 web/                    Vue 前端源码 + dist 构建产物 + embed.go/static.go/module.go
-scripts/                build-platforms.cmd、build-platforms.ps1、install-linux.sh
+scripts/                build-platforms.cmd、build-platforms.ps1、install-linux.sh、nwatch.sh
 tests/                  跨模块集成测试与测试装配
 docs/                   本文档集
 ```

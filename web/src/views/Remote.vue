@@ -19,6 +19,11 @@
           <input v-model="keyword" placeholder="搜索主机" aria-label="搜索主机" />
         </label>
         <div class="rt-hosts">
+          <div v-if="canWrite" class="rt-io">
+            <button type="button" title="导出主机列表，文件包含登录密码" @click="exportHosts">导出</button>
+            <button type="button" title="按名称新建或更新，不会删除现有主机" @click="hostFile.click()">导入</button>
+            <input ref="hostFile" type="file" accept="application/json,.json" hidden @change="importHosts" />
+          </div>
           <div v-for="item in filtered" :key="item.id" class="rt-host" :class="{ on: selectedId === item.id }">
             <button type="button" class="rt-host-main" title="双击打开连接" @click="pickHost(item)" @dblclick="openByHost(item)">
               <i class="rt-badge" :style="{ background: badgeColor(item) }">{{ hostBadge(item.name) }}</i>
@@ -278,7 +283,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import Files from './Files.vue'
 import Icon from '../components/Icon.vue'
-import { api } from '../api'
+import { api, download } from '../api'
 import { bytes, isDemo } from '../format'
 import { can } from '../session'
 
@@ -305,6 +310,7 @@ const fullscreen = ref(false)
 const selectedId = ref(0)
 const keyFile = ref(null)
 const keyFileName = ref('')
+const hostFile = ref(null)
 let statsTimer = 0
 let statsBusy = false
 let tabSeq = 0
@@ -344,6 +350,128 @@ onBeforeUnmount(() => {
   stopStats()
   for (const tab of tabs.value) destroyTerm(tab.id)
 })
+
+function hostExchange(item, withSecret) {
+  return {
+    name: item.name,
+    host: item.host,
+    port: item.port,
+    username: item.username,
+    authMode: item.authMode,
+    password: withSecret ? (item.password || '') : '',
+    keyName: item.keyName || '',
+    hostKey: item.hostKey || '',
+    hostKeyType: item.hostKeyType || '',
+  }
+}
+
+function saveHostFile(text, filename) {
+  const blob = new Blob([text], { type: 'application/json' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+async function exportHosts() {
+  error.value = ''
+  if (isDemo()) {
+    const file = { version: 1, hosts: hosts.value.map((item) => hostExchange(item, false)) }
+    saveHostFile(JSON.stringify(file, null, 2) + '\n', 'nwatch-remote-hosts.json')
+    notice.value = '已导出主机列表。演示模式的文件不含密码。'
+    return
+  }
+  try {
+    await download('/api/remote/hosts/export', 'nwatch-remote-hosts.json')
+    notice.value = '已导出主机列表。文件包含登录密码，请妥善保存。'
+  } catch (err) {
+    error.value = err.message
+  }
+}
+
+async function importHosts(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  let parsed
+  try {
+    parsed = JSON.parse(await file.text())
+  } catch {
+    error.value = '导入文件不是主机列表'
+    return
+  }
+  if (!window.confirm('按文件新建或更新同名主机？不会删除文件里没有的主机。')) return
+  error.value = ''
+  if (isDemo()) {
+    const result = applyDemoHosts(parsed)
+    if (!result) return
+    notice.value = importText(result)
+    return
+  }
+  try {
+    const data = await api('/api/remote/hosts/import', { method: 'POST', body: parsed })
+    notice.value = importText(data)
+    await load()
+  } catch (err) {
+    error.value = err.message
+  }
+}
+
+function importText(data) {
+  const created = Number(data?.created) || 0
+  const updated = Number(data?.updated) || 0
+  const notes = Array.isArray(data?.notes) ? data.notes.filter(Boolean) : []
+  const summary = `已导入主机：新建 ${created}，更新 ${updated}`
+  return notes.length ? `${summary}。${notes.join('；')}` : summary
+}
+
+function applyDemoHosts(file) {
+  if (!file || file.version !== 1 || !Array.isArray(file.hosts) || !file.hosts.length) {
+    error.value = '导入文件不是主机列表'
+    return null
+  }
+  const seen = new Set()
+  let created = 0
+  let updated = 0
+  const notes = []
+  const next = hosts.value.slice()
+  for (const item of file.hosts) {
+    const name = String(item?.name || '').trim()
+    if (!name || seen.has(name)) {
+      error.value = name ? `文件里有重复的主机名称「${name}」` : '导入文件不是主机列表'
+      return null
+    }
+    seen.add(name)
+    const row = {
+      name,
+      host: String(item.host || '').trim(),
+      port: Number(item.port) || 22,
+      username: String(item.username || '').trim(),
+      authMode: item.authMode === 'key' ? 'key' : 'password',
+      hasPassword: !!item.password,
+      keyName: item.keyName || '',
+      keyId: 0,
+      hostKey: item.hostKey || '',
+      hostKeyType: item.hostKeyType || '',
+    }
+    if (row.authMode === 'key') {
+      const key = keys.value.find((entry) => entry.name === row.keyName)
+      if (key) row.keyId = key.id
+      else if (row.keyName) notes.push(`${name} 没有找到证书「${row.keyName}」，导入后需要重新选择`)
+    }
+    const index = next.findIndex((entry) => entry.name === name)
+    if (index >= 0) {
+      next[index] = { ...next[index], ...row }
+      updated += 1
+    } else {
+      next.push({ id: Date.now() + created + 1, ...row })
+      created += 1
+    }
+  }
+  hosts.value = next
+  return { created, updated, notes }
+}
 
 async function load() {
   if (isDemo()) {
