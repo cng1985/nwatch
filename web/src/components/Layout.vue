@@ -37,7 +37,13 @@
           <router-link v-if="can('event.read')" to="/events" class="bell"><Icon name="bell" /><i v-if="alerts">{{ alerts }}</i></router-link>
         </div>
       </header>
-      <div class="content"><router-view /></div>
+      <div class="content">
+        <router-view v-slot="{ Component }">
+          <keep-alive include="Shell,Remote">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
+      </div>
     </section>
   </div>
 </template>
