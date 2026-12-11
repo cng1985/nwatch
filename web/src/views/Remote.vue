@@ -25,8 +25,8 @@
           <input v-model="keyword" placeholder="搜索主机" aria-label="搜索主机" />
         </label>
         <div class="rt-hosts">
-          <div v-for="item in filtered" :key="item.id" class="rt-host" :class="{ on: active && active.hostId === item.id }">
-            <button type="button" class="rt-host-main" @click="focusOrConnect(item)">
+          <div v-for="item in filtered" :key="item.id" class="rt-host" :class="{ on: selectedId === item.id }">
+            <button type="button" class="rt-host-main" title="双击打开连接" @click="pickHost(item)" @dblclick="openByHost(item)">
               <i class="rt-badge" :style="{ background: badgeColor(item) }">{{ hostBadge(item.name) }}</i>
               <span class="rt-host-text">
                 <b>{{ item.name }}</b>
@@ -52,11 +52,11 @@
         <button type="button" class="rt-fold" aria-label="展开主机列表" @click="toggleSide">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10 8 6 12.5M12.5 3.5v9" /></svg>
         </button>
-        <button v-for="item in filtered" :key="item.id" type="button" class="rt-rail-btn" :class="{ on: active && active.hostId === item.id }" :title="item.name" @click="focusOrConnect(item)">
+        <button v-for="item in filtered" :key="item.id" type="button" class="rt-rail-btn" :class="{ on: selectedId === item.id }" :title="item.name + '，双击打开连接'" @click="pickHost(item)" @dblclick="openByHost(item)">
           <i class="rt-badge" :style="{ background: badgeColor(item) }">{{ hostBadge(item.name) }}</i>
         </button>
       </div>
-      <div v-if="!tabs.length" class="rt-empty">从左侧选择一台主机。第一次连接时会核对主机密钥指纹。</div>
+      <div v-if="!tabs.length" class="rt-empty">双击左侧主机打开连接。第一次连接时会核对主机密钥指纹。</div>
       <template v-else>
         <div class="rt-tabs">
           <div v-for="tab in tabs" :key="tab.id" class="rt-tab" :class="{ on: tab.id === activeId }">
@@ -80,7 +80,10 @@
               <span>·</span>
               <span>内存 {{ memShort(active.stats) }}</span>
             </template>
-            <button v-if="fullscreen" type="button" class="rt-exit" @click="toggleFull()">退出全屏</button>
+            <button v-if="showFull" type="button" class="rt-full" @click="toggleFull()">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5V3h3.5M13 6.5V3H9.5M3 9.5V13h3.5M13 9.5V13H9.5" /></svg>
+              {{ fullscreen ? '退出全屏' : '全屏' }}
+            </button>
           </div>
         </div>
         <div class="rt-stage">
@@ -303,6 +306,7 @@ const exported = ref('')
 const ask = ref(null)
 const sideOpen = ref(localStorage.getItem('nwatch_remote_side') !== '0')
 const fullscreen = ref(false)
+const selectedId = ref(0)
 const keyFile = ref(null)
 const keyFileName = ref('')
 let statsTimer = 0
@@ -319,6 +323,7 @@ const filtered = computed(() => {
   return hosts.value.filter((item) => !q || [item.name, item.host, item.username, item.keyName].join(' ').toLowerCase().includes(q))
 })
 const active = computed(() => tabs.value.find((tab) => tab.id === activeId.value) || null)
+const showFull = computed(() => fullscreen.value || active.value?.pane === 'term' || active.value?.pane === 'files')
 const filesBase = computed(() => (active.value?.session ? `/api/remote/sessions/${active.value.session.sessionId}/files` : '/api/files'))
 const rootDisk = computed(() => {
   const disks = active.value?.stats?.disks || []
@@ -491,8 +496,13 @@ function focusHost(item) {
   menuHost.value = null
 }
 
-function focusOrConnect(host) {
+function pickHost(host) {
+  selectedId.value = host.id
   menuHost.value = null
+}
+
+function openByHost(host) {
+  pickHost(host)
   const existing = tabs.value.find((tab) => tab.hostId === host.id && tab.status !== 'closed')
   if (existing) {
     activate(existing.id)
@@ -509,6 +519,8 @@ function addTab() {
 
 function activate(id) {
   activeId.value = id
+  const tab = tabById(id)
+  if (tab) selectedId.value = tab.hostId
   nextTick(() => fitTab(id))
 }
 
