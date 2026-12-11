@@ -292,30 +292,60 @@ func (s *live) startShell(cols, rows int) (io.WriteCloser, io.Reader, *ssh.Sessi
 	if err != nil {
 		return fail(err)
 	}
-	modes := ssh.TerminalModes{
+	if err := requestPty(sess, rows, cols); err != nil {
+		_ = sess.Close()
+		return fail(err)
+	}
+	stdin, stdout, err := sessionPipes(sess)
+	if err != nil {
+		_ = sess.Close()
+		return fail(err)
+	}
+	if err := sess.Start(shellCommand(s.id)); err != nil {
+		_ = sess.Close()
+		sess, err = client.NewSession()
+		if err != nil {
+			return fail(err)
+		}
+		if err := requestPty(sess, rows, cols); err != nil {
+			_ = sess.Close()
+			return fail(err)
+		}
+		stdin, stdout, err = sessionPipes(sess)
+		if err != nil {
+			_ = sess.Close()
+			return fail(err)
+		}
+		if err := sess.Shell(); err != nil {
+			_ = sess.Close()
+			return fail(err)
+		}
+	}
+	return stdin, stdout, sess, nil
+}
+
+func requestPty(sess *ssh.Session, rows, cols int) error {
+	return sess.RequestPty("xterm-256color", rows, cols, ssh.TerminalModes{
 		ssh.ECHO:          1,
 		ssh.TTY_OP_ISPEED: 14400,
 		ssh.TTY_OP_OSPEED: 14400,
-	}
-	if err := sess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-		_ = sess.Close()
-		return fail(err)
-	}
+	})
+}
+
+func sessionPipes(sess *ssh.Session) (io.WriteCloser, io.Reader, error) {
 	stdin, err := sess.StdinPipe()
 	if err != nil {
-		_ = sess.Close()
-		return fail(err)
+		return nil, nil, err
 	}
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
-		_ = sess.Close()
-		return fail(err)
+		return nil, nil, err
 	}
-	if err := sess.Shell(); err != nil {
-		_ = sess.Close()
-		return fail(err)
-	}
-	return stdin, stdout, sess, nil
+	return stdin, stdout, nil
+}
+
+func shellCommand(id string) string {
+	return "export NWATCH_SID=" + id + "; exec \"${SHELL:-/bin/bash}\" -l"
 }
 
 func (s *live) close() {

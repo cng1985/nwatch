@@ -166,6 +166,7 @@ const props = defineProps({
   apiBase: { type: String, default: '/api/files' },
   writePerm: { type: String, default: 'files.write' },
   embedded: { type: Boolean, default: false },
+  initialPath: { type: String, default: '' },
 })
 
 function filesAPI(suffix) {
@@ -260,6 +261,11 @@ const demoTree = {
   '/home/文档': [{ name: '周报.docx', path: '/home/文档/周报.docx', dir: false, kind: 'file', size: 18432, modTime: demoNow, ext: '.docx' }],
 }
 
+watch(() => props.initialPath, (value) => {
+  if (!value || value === path.value) return
+  navigate(value)
+})
+
 watch(dialog, async (value) => {
   if (!value) return
   await nextTick()
@@ -343,7 +349,7 @@ async function loadPlaces() {
     ]
     drives.value = [{ name: '根目录', path: '/', kind: 'drive' }]
     enabled.value = true
-    await navigate('', false)
+    await navigate(props.initialPath || '', false)
     return
   }
   try {
@@ -353,7 +359,7 @@ async function loadPlaces() {
     places.value = data.places || []
     drives.value = data.drives || []
     maxUpload.value = data.maxUpload || maxUpload.value
-    if (enabled.value) await navigate('', false)
+    if (enabled.value) await navigate(props.initialPath || '', false)
   } catch (err) {
     error.value = err.message
   }

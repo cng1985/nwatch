@@ -75,6 +75,20 @@ func TestRemotePasswordKeyAndFiles(t *testing.T) {
 		t.Fatalf("saved fingerprint %v want %s", listed[0]["hostKey"], sshd.Fingerprint)
 	}
 
+	rec = do(t, s, http.MethodGet, "/api/remote/sessions/"+sessionID+"/cwd", token, nil)
+	cwd := remoteData[map[string]string](t, rec)
+	if !strings.HasPrefix(cwd["path"], "/") {
+		t.Fatalf("cwd %s", rec.Body.String())
+	}
+	rec = do(t, s, http.MethodGet, "/api/remote/sessions/"+sessionID+"/stats", token, nil)
+	stats := remoteData[map[string]any](t, rec)
+	if stats["memTotal"] == nil && stats["message"] == nil {
+		t.Fatalf("stats %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), password) {
+		t.Fatal("stats leaked the password")
+	}
+
 	rec = do(t, s, http.MethodGet, "/api/remote/sessions/"+sessionID+"/files/places", token, nil)
 	places := remoteData[map[string]any](t, rec)
 	if places["enabled"] != true {
