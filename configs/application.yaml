@@ -99,3 +99,11 @@ files:
   enabled: true
   max_upload_mb: 256
   roots: []
+
+# 离线下载。dir 留空时保存到数据目录的 downloads。种子下载使用内置客户端。
+download:
+  enabled: true
+  dir: ""
+  max_concurrent: 3
+  max_file_mb: 20480
+  torrent: true

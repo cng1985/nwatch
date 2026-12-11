@@ -1,8 +1,9 @@
-// Package ops 组合运维操作分组的子模块：终端、系统服务、Docker、Kubernetes 和电脑文件夹。
+// Package ops 组合运维操作分组的子模块：终端、系统服务、Docker、Kubernetes、电脑文件夹和离线下载。
 package ops
 
 import (
 	"github.com/cng1985/nwatch/internal/modules/ops/docker"
+	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/files"
 	"github.com/cng1985/nwatch/internal/modules/ops/kube"
 	"github.com/cng1985/nwatch/internal/modules/ops/service"
@@ -17,4 +18,5 @@ var Module = fx.Options(
 	docker.Module,
 	kube.Module,
 	files.Module,
+	download.Module,
 )

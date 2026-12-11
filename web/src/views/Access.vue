@@ -114,6 +114,7 @@ const demoCatalog = [
     { key: 'script.read', label: '查看脚本记录' }, { key: 'script.write', label: '执行脚本' },
     { key: 'cron.read', label: '查看定时任务' }, { key: 'cron.write', label: '管理定时任务' }, { key: 'shell.use', label: '使用在线终端' },
     { key: 'files.read', label: '查看电脑文件' }, { key: 'files.write', label: '管理电脑文件' },
+    { key: 'download.read', label: '查看离线下载' }, { key: 'download.write', label: '管理离线下载' },
   ] },
   { key: 'cluster', label: '容器', items: [
     { key: 'docker.read', label: '查看 Docker' }, { key: 'docker.write', label: '管理 Docker' },

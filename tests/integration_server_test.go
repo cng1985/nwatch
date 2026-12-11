@@ -27,6 +27,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
 	"github.com/cng1985/nwatch/internal/modules/ops/docker"
+	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/files"
 	"github.com/cng1985/nwatch/internal/modules/ops/kube"
 	"github.com/cng1985/nwatch/internal/modules/ops/service"
@@ -150,6 +151,15 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		Roots:     cfg.Files.Roots,
 		DataDir:   cfg.App.DataDir,
 	})
+	dl := download.NewEngine(download.Options{
+		Enabled:       true,
+		Dir:           filepath.Join(cfg.App.DataDir, "downloads"),
+		MaxConcurrent: 2,
+		MaxBytes:      32 << 20,
+		Torrent:       false,
+	}, download.NewRepository(db), nil)
+	dl.Start()
+	t.Cleanup(dl.Stop)
 
 	registrars := []routing.Registrar{
 		access.NewController(access.NewResource(cfg, tokens, store)),
@@ -165,6 +175,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		docker.NewController(docker.NewResource(dockerMgr)),
 		kube.NewController(kube.NewResource(kubeMgr)),
 		files.NewController(files.NewResource(filesSvc)),
+		download.NewController(download.NewResource(dl)),
 		adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)),
 		adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)),
 		adminlogview.NewController(adminlogview.NewResource(db)),

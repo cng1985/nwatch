@@ -14,7 +14,7 @@ internal/
 │   │                  metric、alert、dashboard、host、maintenance、script
 │   ├── notify/        通知分组：notifier（渠道）、mailer（邮件）
 │   ├── jobs/          任务分组：cronjob
-│   ├── ops/           运维分组：shell、service、docker、kube、files
+│   ├── ops/           运维分组：shell、service、docker、kube、files、download
 │   └── admin/         系统管理分组：access、settings、backup、logview
 └── platform/
     ├── config/        配置加载、覆盖与验证（configs/ 三文件 + profile + 环境变量）

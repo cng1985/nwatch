@@ -202,6 +202,11 @@ var envBindings = []envBinding{
 	{"APP_KUBECONFIG", "NMONITOR_KUBECONFIG", func(c *Config, v string) { c.Kubernetes.Kubeconfig = v }},
 	{"APP_FILES_ENABLED", "", func(c *Config, v string) { c.Files.Enabled = truthy(v) }},
 	{"APP_FILES_MAX_UPLOAD_MB", "", func(c *Config, v string) { setInt(v, &c.Files.MaxUploadMB) }},
+	{"APP_DOWNLOAD_ENABLED", "", func(c *Config, v string) { c.Download.Enabled = truthy(v) }},
+	{"APP_DOWNLOAD_DIR", "", func(c *Config, v string) { c.Download.Dir = v }},
+	{"APP_DOWNLOAD_MAX_CONCURRENT", "", func(c *Config, v string) { setInt(v, &c.Download.MaxConcurrent) }},
+	{"APP_DOWNLOAD_MAX_FILE_MB", "", func(c *Config, v string) { setInt(v, &c.Download.MaxFileMB) }},
+	{"APP_DOWNLOAD_TORRENT", "", func(c *Config, v string) { c.Download.Torrent = truthy(v) }},
 }
 
 func (c *Config) applyEnv() {
