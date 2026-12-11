@@ -553,7 +553,8 @@ textarea.text { height: auto; padding: 10px 12px; }
 .rt-sub button.mode.on { color: #12b981; border-bottom-color: #12b981; }
 .rt-meta { margin-left: auto; display: flex; align-items: center; gap: 8px; color: #8b98a3; font-size: 13px; white-space: nowrap; }
 .rt-bar { color: #d0d7dd; }
-.rt-exit { height: 26px; padding: 0 8px; border: 1px solid #e6edf2; border-radius: 6px; background: #fff; color: #60707b; font-size: 12px; }
+.rt-full { height: 28px; padding: 0 10px; border: 1px solid #d7e3ea; border-radius: 7px; background: #fff; color: #314049; font-size: 12px; font-weight: 650; display: inline-flex; align-items: center; gap: 4px; }
+.rt-full:hover { border-color: #12b981; color: #0f7a52; background: #f3fbf7; }
 .rt-stage { grid-area: 3 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
 .rt-term { flex: 1; min-height: 0; margin: 12px; border-radius: 12px; overflow: hidden; background: #111; }
 .rt-term .xterm, .rt-term .xterm-viewport { background-color: #111 !important; }
