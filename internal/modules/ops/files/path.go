@@ -15,6 +15,8 @@ const (
 	maxListEntries = 5000
 	maxBatchPaths  = 200
 	maxUploadFiles = 2000
+	// UploadChunk 是断点续传时每一段的大小。小于普通请求体上限，失败后可以从已写入的位置继续。
+	UploadChunk = 8 << 20
 )
 
 var (
@@ -27,6 +29,7 @@ var (
 	ErrProtected = errors.New("不能修改磁盘根目录")
 	ErrDenied    = errors.New("没有权限访问该路径")
 	ErrTooLarge  = errors.New("文件超过大小限制")
+	ErrOffset    = errors.New("上传位置不一致")
 	ErrTooMany   = errors.New("一次选择的文件过多")
 	ErrPreview   = errors.New("这个文件不能在页面上预览")
 )
@@ -50,7 +53,7 @@ type Service struct {
 func New(opts Options) *Service {
 	maxUpload := opts.MaxUpload
 	if maxUpload <= 0 {
-		maxUpload = 256 << 20
+		maxUpload = 2 << 30
 	}
 	roots := make([]string, 0, len(opts.Roots))
 	seen := map[string]struct{}{}

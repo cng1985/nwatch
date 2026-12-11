@@ -38,7 +38,8 @@
         <label class="exp-check"><input v-model="showHidden" type="checkbox" @change="onHidden" /> 显示隐藏项</label>
       </div>
       <div v-if="upload.active" class="exp-progress">
-        <span>正在上传 {{ upload.done }}/{{ upload.total }}</span>
+        <span v-if="upload.totalBytes">{{ bytes(upload.sent) }} / {{ bytes(upload.totalBytes) }}</span>
+        <span v-else>正在上传 {{ upload.done }}/{{ upload.total }}</span>
         <i><b :style="{ width: uploadPercent }"></b></i>
         <span>{{ upload.label }}</span>
       </div>
@@ -177,7 +178,7 @@ const places = ref([])
 const drives = ref([])
 const enabled = ref(true)
 const reason = ref('')
-const maxUpload = ref(256 * 1024 * 1024)
+const maxUpload = ref(2 * 1024 * 1024 * 1024)
 const path = ref('')
 const parent = ref('')
 const computer = ref(true)
@@ -207,7 +208,7 @@ const preview = ref({ open: false })
 const sheetAt = ref(0)
 const dragging = ref(false)
 const dropPath = ref('')
-const upload = ref({ active: false, done: 0, total: 0, label: '' })
+const upload = ref({ active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '' })
 const fileInput = ref(null)
 const dirInput = ref(null)
 let blobUrl = ''
@@ -238,6 +239,7 @@ const canRename = computed(() => canWrite.value && selectedRows.value.length ===
 const canRemove = computed(() => canWrite.value && selectedRows.value.length > 0 && selectedRows.value.every((item) => item.kind !== 'drive'))
 const emptyText = computed(() => (keyword.value.trim() ? '没有匹配的名称' : loading.value ? '正在读取…' : '此文件夹是空的'))
 const uploadPercent = computed(() => {
+  if (upload.value.totalBytes) return Math.min(100, Math.round((upload.value.sent / upload.value.totalBytes) * 100)) + '%'
   if (!upload.value.total) return '0%'
   return Math.min(100, Math.round((upload.value.done / upload.value.total) * 100)) + '%'
 })
@@ -674,7 +676,7 @@ async function uploadEntries(list, dest) {
     error.value = '没有读到文件。空文件夹不会上传。'
     return
   }
-  const limit = maxUpload.value || 256 * 1024 * 1024
+  const limit = maxUpload.value || 2 * 1024 * 1024 * 1024
   const tooBig = list.find((item) => item.file.size > limit)
   if (tooBig) {
     error.value = `${tooBig.rel} 超过上传大小限制`
@@ -684,46 +686,79 @@ async function uploadEntries(list, dest) {
     notice.value = `演示模式不会上传这 ${list.length} 个文件`
     return
   }
-  const batchLimit = Math.min(limit, 48 * 1024 * 1024)
-  const batches = []
-  let batch = []
-  let size = 0
-  for (const item of list) {
-    if (batch.length && size + item.file.size > batchLimit) {
-      batches.push(batch)
-      batch = []
-      size = 0
-    }
-    batch.push(item)
-    size += item.file.size
-  }
-  if (batch.length) batches.push(batch)
   error.value = ''
   notice.value = ''
-  upload.value = { active: true, done: 0, total: list.length, label: list[0].rel }
+  const totalBytes = list.reduce((sum, item) => sum + item.file.size, 0)
+  const progress = new Map(list.map((item) => [item.rel, 0]))
+  upload.value = { active: true, done: 0, total: list.length, sent: 0, totalBytes, label: list[0].rel }
+  const queue = list.slice()
+  let failed = null
   let done = 0
-  try {
-    for (const group of batches) {
-      const form = new FormData()
-      for (const item of group) {
-        upload.value = { ...upload.value, label: item.rel, done }
-        form.append('relative', item.rel)
-        form.append('file', item.file, item.rel)
+  let resumed = false
+  const publish = (label) => {
+    let sent = 0
+    for (const value of progress.values()) sent += value
+    upload.value = { ...upload.value, sent, label: label || upload.value.label, done }
+  }
+  async function worker() {
+    while (!failed) {
+      const item = queue.shift()
+      if (!item) return
+      publish(item.rel)
+      try {
+        const continued = await uploadOne(item, dest, (sent) => {
+          progress.set(item.rel, sent)
+          publish(item.rel)
+        })
+        if (continued) resumed = true
+        done += 1
+        publish(item.rel)
+      } catch (err) {
+        failed = err
       }
-      const data = await api(filesAPI('/upload?path=' + encodeURIComponent(dest)), { method: 'POST', body: form })
-      done += data.saved || group.length
-      upload.value = { ...upload.value, done }
     }
-    notice.value = `已上传 ${done} 个文件`
+  }
+  try {
+    await Promise.all([worker(), worker()])
+    if (failed) throw failed
+    notice.value = resumed ? `已上传 ${done} 个文件，中断过的文件从断点继续` : `已上传 ${done} 个文件`
     treeKids.value = {}
     await loadList()
   } catch (err) {
-    error.value = err.message
+    error.value = err.message || '上传中断，再次上传同一文件会从断点继续'
     treeKids.value = {}
     await loadList()
   } finally {
-    upload.value = { active: false, done: 0, total: 0, label: '' }
+    upload.value = { active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '' }
   }
+}
+async function uploadOne(item, dest, onSent) {
+  const file = item.file
+  let state = await api(filesAPI('/upload/resume'), { method: 'POST', body: { path: dest, name: item.rel, size: file.size } })
+  let offset = Number(state.offset) || 0
+  const chunk = Number(state.chunk) || 8 * 1024 * 1024
+  const continued = offset > 0
+  onSent(offset)
+  let retries = 0
+  while (!state.done && offset < file.size) {
+    const end = Math.min(file.size, offset + chunk)
+    const query = new URLSearchParams({ path: dest, name: item.rel, offset: String(offset) })
+    try {
+      state = await api(filesAPI('/upload/resume?' + query), {
+        method: 'PUT',
+        body: file.slice(offset, end),
+        headers: { 'Content-Type': 'application/octet-stream' },
+      })
+      retries = 0
+    } catch (err) {
+      if (err.status !== 409 || retries >= 2) throw err
+      retries += 1
+      state = await api(filesAPI('/upload/resume'), { method: 'POST', body: { path: dest, name: item.rel, size: file.size } })
+    }
+    offset = Number(state.offset) || offset
+    onSent(Math.min(file.size, offset))
+  }
+  return continued
 }
 function hasFiles(event) {
   return [...(event.dataTransfer?.types || [])].includes('Files')

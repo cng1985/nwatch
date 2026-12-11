@@ -52,33 +52,9 @@ func (u *Upload) Save(name string, body io.Reader) error {
 	if u.saved >= maxUploadFiles {
 		return ErrTooMany
 	}
-	rel, err := safeRelative(name)
+	dest, err := destInDir(u.dir, name)
 	if err != nil {
 		return err
-	}
-	parent := u.dir
-	base := filepath.Base(rel)
-	if slash := strings.LastIndex(rel, "/"); slash >= 0 {
-		nested := filepath.Join(u.dir, filepath.FromSlash(rel[:slash]))
-		if err := mkdirAllWithin(u.dir, nested); err != nil {
-			return err
-		}
-		realParent, err := filepath.EvalSymlinks(nested)
-		if err != nil {
-			return err
-		}
-		if !within(u.dir, realParent) {
-			return ErrOutside
-		}
-		parent = filepath.Clean(realParent)
-		base = rel[slash+1:]
-	}
-	if err := validBaseName(base); err != nil {
-		return err
-	}
-	dest := filepath.Join(parent, base)
-	if !within(u.dir, dest) {
-		return ErrOutside
 	}
 	n, err := writeFile(dest, body, u.max)
 	if err != nil {
@@ -95,6 +71,38 @@ func (u *Upload) Result() UploadResult {
 		return UploadResult{}
 	}
 	return UploadResult{Dir: u.dir, Saved: u.saved, Bytes: u.bytes}
+}
+
+func destInDir(dir, name string) (string, error) {
+	rel, err := safeRelative(name)
+	if err != nil {
+		return "", err
+	}
+	parent := dir
+	base := filepath.Base(rel)
+	if slash := strings.LastIndex(rel, "/"); slash >= 0 {
+		nested := filepath.Join(dir, filepath.FromSlash(rel[:slash]))
+		if err := mkdirAllWithin(dir, nested); err != nil {
+			return "", err
+		}
+		realParent, err := filepath.EvalSymlinks(nested)
+		if err != nil {
+			return "", err
+		}
+		if !within(dir, realParent) {
+			return "", ErrOutside
+		}
+		parent = filepath.Clean(realParent)
+		base = rel[slash+1:]
+	}
+	if err := validBaseName(base); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(parent, base)
+	if !within(dir, dest) {
+		return "", ErrOutside
+	}
+	return dest, nil
 }
 
 func mkdirAllWithin(root, dir string) error {

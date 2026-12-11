@@ -152,6 +152,27 @@ func (r *Resource) FinishUpload(ctx context.Context, up *Upload) (response.Respo
 	return response.OK(result), nil
 }
 
+// OpenResume 打开或继续一个断点续传。
+func (r *Resource) OpenResume(_ context.Context, dir, name string, size int64) (response.Response[Resume], error) {
+	result, err := r.svc.OpenResume(dir, name, size)
+	if err != nil {
+		return response.Response[Resume]{}, fileError(err)
+	}
+	return response.OK(result), nil
+}
+
+// WriteResume 写入断点续传的一段。
+func (r *Resource) WriteResume(ctx context.Context, dir, name string, offset int64, body io.Reader) (response.Response[Resume], error) {
+	result, err := r.svc.WriteResume(dir, name, offset, body)
+	if err != nil {
+		return response.Response[Resume]{}, fileError(err)
+	}
+	if result.Done {
+		slog.Info("上传文件", "user", actor(ctx), "dir", dir, "name", name, "bytes", result.Size)
+	}
+	return response.OK(result), nil
+}
+
 // PrepareDownload 检查下载路径。文件夹和多项会在随后打包。
 func (r *Resource) PrepareDownload(_ context.Context, request *DownloadRequest) (Bundle, error) {
 	if request == nil {
@@ -207,6 +228,8 @@ func fileError(err error) error {
 		return errors.Forbidden(err.Error())
 	case stderrors.Is(err, ErrTooLarge):
 		return errors.TooLarge(err.Error())
+	case stderrors.Is(err, ErrOffset):
+		return errors.Conflict(err.Error())
 	case os.IsPermission(err):
 		return errors.Forbidden(ErrDenied.Error())
 	case os.IsNotExist(err):

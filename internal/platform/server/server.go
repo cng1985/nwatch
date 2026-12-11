@@ -90,7 +90,8 @@ func NewServer(p Params, lc fx.Lifecycle) *Server {
 
 // maxBodyBytes 是普通接口的请求体上限。项目含 Excel 导入上传（单文件另限 8MB），
 // 因此默认比规范普通 JSON 上限更宽松（见 docs/decisions.md）。
-// 电脑文件夹上传走 bodyLimit，使用 files.max_upload_mb。
+// 电脑文件夹的整包上传走 bodyLimit。单个文件最大 2GB，但一次请求只收一段，
+// 所以这里把单次请求限制在 256MB 以内；断点续传的 8MB 分段走普通 16MB 上限。
 func maxBodyBytes() int64 {
 	return 1 << 24 // 16MB
 }
@@ -103,7 +104,7 @@ func (s *Server) bodyLimit(c *gin.Context) int64 {
 	remoteUpload := strings.HasPrefix(path, "/api/remote/sessions/") && strings.HasSuffix(path, "/files/upload")
 	if path == "/api/files/upload" || remoteUpload {
 		mb := 256
-		if s.cfg != nil && s.cfg.Files.MaxUploadMB > 0 {
+		if s.cfg != nil && s.cfg.Files.MaxUploadMB > 0 && s.cfg.Files.MaxUploadMB < mb {
 			mb = s.cfg.Files.MaxUploadMB
 		}
 		return int64(mb) << 20

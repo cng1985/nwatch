@@ -72,6 +72,8 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	authed.POST("/remote/sessions/:id/files/rename", use, ctl.rename)
 	authed.POST("/remote/sessions/:id/files/delete", use, ctl.remove)
 	authed.POST("/remote/sessions/:id/files/upload", use, ctl.upload)
+	authed.POST("/remote/sessions/:id/files/upload/resume", use, ctl.openResume)
+	authed.PUT("/remote/sessions/:id/files/upload/resume", use, ctl.writeResume)
 	public.GET("/remote/ws", ctl.ws)
 }
 
@@ -483,6 +485,38 @@ func (ctl *Controller) upload(c *gin.Context) {
 	response.SuccessResponse(c, response.OK(files.UploadResult{Dir: dir, Saved: saved, Bytes: total}))
 }
 
+func (ctl *Controller) openResume(c *gin.Context) {
+	var request struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		response.HandleError(c, errors.BadRequest("请求格式不正确"))
+		return
+	}
+	result, err := ctl.hub.OpenResume(c.Param("id"), request.Path, request.Name, request.Size)
+	if err != nil {
+		response.HandleError(c, mapFile(err))
+		return
+	}
+	response.SuccessResponse(c, response.OK(result))
+}
+
+func (ctl *Controller) writeResume(c *gin.Context) {
+	offset, err := strconv.ParseInt(c.Query("offset"), 10, 64)
+	if err != nil || offset < 0 {
+		response.HandleError(c, errors.BadRequest("上传位置不正确"))
+		return
+	}
+	result, err := ctl.hub.WriteResume(c.Param("id"), c.Query("path"), c.Query("name"), offset, c.Request.Body)
+	if err != nil {
+		response.HandleError(c, mapFile(err))
+		return
+	}
+	response.SuccessResponse(c, response.OK(result))
+}
+
 func (ctl *Controller) ws(c *gin.Context) {
 	if !sameOrigin(c.Request) {
 		response.HandleError(c, errors.Forbidden("不允许跨站连接终端"))
@@ -652,6 +686,8 @@ func mapFile(err error) error {
 		return errors.BadRequest(err.Error())
 	case err == ErrTooLarge:
 		return errors.TooLarge(err.Error())
+	case err == ErrOffset:
+		return errors.Conflict(err.Error())
 	default:
 		var app *errors.Error
 		if stdAs(err, &app) {
