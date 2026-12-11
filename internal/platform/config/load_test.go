@@ -181,3 +181,17 @@ func TestRunRetentionConfig(t *testing.T) {
 		t.Fatal("unknown run_expire_action should fail")
 	}
 }
+
+func TestUploadSizeIsTwoGiB(t *testing.T) {
+	cfg := Default()
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Files.MaxUploadMB != 2048 {
+		t.Fatalf("default upload %d", cfg.Files.MaxUploadMB)
+	}
+	cfg.Files.MaxUploadMB = 2049
+	if err := cfg.Normalize(); err == nil {
+		t.Fatal("upload above 2GB should be rejected")
+	}
+}

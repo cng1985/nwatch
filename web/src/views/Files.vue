@@ -178,7 +178,7 @@ const places = ref([])
 const drives = ref([])
 const enabled = ref(true)
 const reason = ref('')
-const maxUpload = ref(256 * 1024 * 1024)
+const maxUpload = ref(2 * 1024 * 1024 * 1024)
 const path = ref('')
 const parent = ref('')
 const computer = ref(true)
@@ -676,7 +676,7 @@ async function uploadEntries(list, dest) {
     error.value = '没有读到文件。空文件夹不会上传。'
     return
   }
-  const limit = maxUpload.value || 256 * 1024 * 1024
+  const limit = maxUpload.value || 2 * 1024 * 1024 * 1024
   const tooBig = list.find((item) => item.file.size > limit)
   if (tooBig) {
     error.value = `${tooBig.rel} 超过上传大小限制`

@@ -50,3 +50,15 @@ func TestResumeContinuesAfterPartial(t *testing.T) {
 		t.Fatalf("escape %v", err)
 	}
 }
+
+func TestUploadAllowsTwoGiB(t *testing.T) {
+	root := t.TempDir()
+	svc := New(Options{Enabled: true, Roots: []string{root}, MaxUpload: 2 << 30})
+	if _, err := svc.OpenResume(root, "a.bin", (2<<30)+1); err != ErrTooLarge {
+		t.Fatalf("over limit %v", err)
+	}
+	opened, err := svc.OpenResume(root, "a.bin", 1)
+	if err != nil || opened.Size != 1 {
+		t.Fatalf("%+v %v", opened, err)
+	}
+}

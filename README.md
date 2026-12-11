@@ -194,7 +194,7 @@ docker run --rm -p 8080:8080 \
 
 操作身份与进程相同。默认能访问进程权限范围内的全部目录。如果只想开放一部分，在 `files.roots` 里写目录的绝对路径，页面就不能走到这些目录外面，符号链接也不行。不能删除磁盘根目录，也不能删除 `files.roots` 里配置的目录本身。
 
-单次上传默认不超过 256MB，可以改 `files.max_upload_mb`，或用 `APP_FILES_MAX_UPLOAD_MB`。大文件按 8MB 一段上传，进度按字节显示。中断后再次上传同一个文件，会从已经写好的位置继续。关闭本功能可设置 `files.enabled: false`，或用 `APP_FILES_ENABLED=false`。
+单个文件最大 2GB，可以改 `files.max_upload_mb`，或用 `APP_FILES_MAX_UPLOAD_MB`，不能超过 2048。大文件按 8MB 一段上传，进度按字节显示。中断后再次上传同一个文件，会从已经写好的位置继续。关闭本功能可设置 `files.enabled: false`，或用 `APP_FILES_ENABLED=false`。
 
 查看用 `files.read`，上传、新建、重命名和删除用 `files.write`。管理员拥有这两项。仍保持内置默认权限的运维和只读角色，启动时会补上电脑文件；已经改过权限的角色保持原样，需要在「用户与角色」里勾选。
 

@@ -53,7 +53,7 @@ type Service struct {
 func New(opts Options) *Service {
 	maxUpload := opts.MaxUpload
 	if maxUpload <= 0 {
-		maxUpload = 256 << 20
+		maxUpload = 2 << 30
 	}
 	roots := make([]string, 0, len(opts.Roots))
 	seen := map[string]struct{}{}

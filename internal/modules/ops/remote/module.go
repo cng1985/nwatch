@@ -24,7 +24,7 @@ func newHub(cfg *config.Config, repo *Repository, _ *auth.Service) (*Hub, error)
 		return nil, err
 	}
 	opts := Options{Enabled: true}
-	maxUpload := int64(256) << 20
+	maxUpload := int64(2) << 30
 	if cfg != nil {
 		opts.Enabled = cfg.Remote.Enabled
 		opts.IdleTimeout = cfg.Remote.IdleTimeout
