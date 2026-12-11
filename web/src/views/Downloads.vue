@@ -5,25 +5,24 @@
         <h1>离线下载</h1>
         <p>把 HTTP、HTTPS、FTP 和种子下载到本机。关掉页面后任务会继续，文件保存在 {{ dir || '下载目录' }}。</p>
       </div>
-      <button class="btn ghost" :disabled="loading" @click="load">刷新</button>
+      <div class="head-actions">
+        <button class="btn ghost" :disabled="loading" @click="load">刷新</button>
+        <button v-if="can('download.write')" class="btn primary" @click="openDialog">新增下载</button>
+      </div>
     </div>
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
     <div v-if="notice" class="card card-pad" style="margin-bottom:14px">{{ notice }}</div>
-    <form v-if="can('download.write')" class="card card-pad dl-form" @submit.prevent="create">
-      <label class="field"><span>链接</span><input v-model="url" class="text" placeholder="https://、ftp:// 或 magnet:?xt=urn:btih:" /></label>
-      <label class="field"><span>名称（可选）</span><input v-model="name" class="text" placeholder="留空则使用文件名" /></label>
-      <div class="head-actions">
-        <button class="btn primary" :disabled="busy">开始下载</button>
-        <button class="btn ghost" type="button" :disabled="busy || !torrent" @click="pickTorrent">上传种子</button>
-      </div>
-    </form>
-    <div class="card table-wrap dl-table" style="margin-top:14px">
+    <div class="toolbar">
+      <input v-model="keyword" class="search" placeholder="搜索名称、链接或状态" />
+      <span class="demo-note" style="margin:0">{{ visibleItems.length }} / {{ items.length }} 个任务</span>
+    </div>
+    <div class="card table-wrap dl-table">
       <table>
         <thead>
           <tr><th>任务</th><th style="width:220px">进度</th><th style="width:120px">速度</th><th style="width:90px">状态</th><th style="width:220px">操作</th></tr>
         </thead>
         <tbody>
-          <tr v-for="row in items" :key="row.id">
+          <tr v-for="row in visibleItems" :key="row.id">
             <td>
               <b>{{ row.name }}</b>
               <small>{{ schemeLabel(row.scheme) }} · {{ row.source }}</small>
@@ -44,17 +43,45 @@
               </div>
             </td>
           </tr>
-          <tr v-if="!items.length"><td colspan="5" class="empty">还没有下载任务</td></tr>
+          <tr v-if="!visibleItems.length"><td colspan="5" class="empty">{{ items.length ? '没有匹配的任务' : '还没有下载任务' }}</td></tr>
         </tbody>
       </table>
     </div>
     <p class="demo-note">HTTP 和 FTP 支持断点续传。种子下载完成后即停止，不再继续做种。单个任务默认不超过 {{ maxHint }}。关闭本功能可设置 download.enabled 为 false。</p>
-    <input ref="torrentInput" type="file" accept=".torrent,application/x-bittorrent" hidden @change="uploadTorrent" />
+    <div v-if="dialog" class="modal-mask" @click.self="closeDialog" @keydown.esc="closeDialog">
+      <form class="modal wide stack" role="dialog" aria-modal="true" aria-label="新增下载" @submit.prevent="create">
+        <h3>新增下载</h3>
+        <p class="demo-note" style="margin:0">支持 HTTP、HTTPS、FTP、FTPS 和磁力链接，每行一个地址。多条链接各自使用文件名。也可以在下面选择种子。文件保存在 {{ dir || '下载目录' }}，单个任务不超过 {{ maxHint }}。</p>
+        <label class="field">
+          <span>下载链接</span>
+          <textarea ref="linksInput" v-model="urls" class="text dl-links" rows="6" placeholder="https://example.com/file.zip&#10;ftp://user:pass@host/path/file.bin&#10;magnet:?xt=urn:btih:"></textarea>
+        </label>
+        <label class="field">
+          <span>名称</span>
+          <input v-model="name" class="text" :disabled="linkCount !== 1" placeholder="只在添加一条链接或一个种子时使用，留空则用文件名" />
+        </label>
+        <div class="field">
+          <span>种子文件</span>
+          <div class="dl-file">
+            <button type="button" class="btn ghost" :disabled="!torrent || busy" @click="pickTorrent">选择 .torrent</button>
+            <b v-if="torrentFile">{{ torrentFile.name }}</b>
+            <button v-if="torrentFile" type="button" class="link" @click="torrentFile = null">移除</button>
+            <small v-else-if="!torrent">种子下载已关闭</small>
+          </div>
+        </div>
+        <p v-if="dialogError" class="error dl-dialog-error">{{ dialogError }}</p>
+        <div class="head-actions">
+          <button class="btn ghost" type="button" @click="closeDialog">取消</button>
+          <button class="btn primary" :disabled="busy">{{ busy ? '提交中' : '开始下载' }}</button>
+        </div>
+      </form>
+    </div>
+    <input ref="torrentInput" type="file" accept=".torrent,application/x-bittorrent" hidden @change="chooseTorrent" />
   </div>
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../api'
 import { bytes, isDemo } from '../format'
@@ -67,9 +94,14 @@ const error = ref('')
 const notice = ref('')
 const loading = ref(false)
 const busy = ref(false)
-const url = ref('')
+const dialog = ref(false)
+const dialogError = ref('')
+const urls = ref('')
 const name = ref('')
+const keyword = ref('')
+const torrentFile = ref(null)
 const torrentInput = ref(null)
+const linksInput = ref(null)
 const maxHint = '20GB'
 let timer = 0
 
@@ -79,12 +111,27 @@ const demoItems = [
   { id: 3, name: '镜像', scheme: 'magnet', source: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567', status: 'queued', size: 0, done: 0, speed: 0, savePath: '', error: '' },
 ]
 
+const linkLines = computed(() => urls.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
+const linkCount = computed(() => linkLines.value.length + (torrentFile.value ? 1 : 0))
+const visibleItems = computed(() => {
+  const q = keyword.value.trim().toLowerCase()
+  if (!q) return items.value
+  return items.value.filter((row) => [row.name, row.source, row.savePath, row.error, schemeLabel(row.scheme), statusLabel(row.status)].join(' ').toLowerCase().includes(q))
+})
+
 onMounted(() => {
   load()
   timer = window.setInterval(load, 2000)
+  window.addEventListener('keydown', onKey)
 })
-onUnmounted(() => window.clearInterval(timer))
+onUnmounted(() => {
+  window.clearInterval(timer)
+  window.removeEventListener('keydown', onKey)
+})
 
+function onKey(event) {
+  if (event.key === 'Escape' && dialog.value) closeDialog()
+}
 function schemeLabel(scheme) {
   return { http: 'HTTP', https: 'HTTPS', ftp: 'FTP', ftps: 'FTPS', magnet: '磁力链接', torrent: '种子' }[scheme] || scheme
 }
@@ -122,54 +169,71 @@ async function load() {
   }
 }
 
+function openDialog() {
+  urls.value = ''
+  name.value = ''
+  torrentFile.value = null
+  dialogError.value = ''
+  dialog.value = true
+  nextTick(() => linksInput.value?.focus())
+}
+function closeDialog(force = false) {
+  if (busy.value && force !== true) return
+  dialog.value = false
+}
+function pickTorrent() { torrentInput.value?.click() }
+function chooseTorrent(event) {
+  torrentFile.value = event.target.files?.[0] || null
+  event.target.value = ''
+}
+
 async function create() {
-  error.value = ''
+  dialogError.value = ''
   notice.value = ''
-  const link = url.value.trim()
-  if (!link) {
-    error.value = '请填写链接'
+  const lines = linkLines.value
+  if (!lines.length && !torrentFile.value) {
+    dialogError.value = '请填写链接，或选择一个种子文件'
     return
   }
   if (isDemo()) {
     notice.value = '演示模式不会开始下载'
+    closeDialog()
     return
   }
   busy.value = true
+  const failures = []
+  const failedLinks = []
+  let added = 0
+  const singleName = linkCount.value === 1 ? name.value.trim() : ''
   try {
-    await api('/api/downloads', { method: 'POST', body: { url: link, name: name.value.trim() } })
-    url.value = ''
-    name.value = ''
-    notice.value = '已加入下载队列'
-    await load()
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    busy.value = false
-  }
-}
-
-function pickTorrent() { torrentInput.value?.click() }
-
-async function uploadTorrent(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
-  if (!file) return
-  if (isDemo()) {
-    notice.value = '演示模式不会上传种子'
-    return
-  }
-  error.value = ''
-  busy.value = true
-  try {
-    const form = new FormData()
-    form.append('file', file, file.name)
-    if (name.value.trim()) form.append('name', name.value.trim())
-    await api('/api/downloads/torrent', { method: 'POST', body: form })
-    name.value = ''
-    notice.value = '种子已加入队列'
-    await load()
-  } catch (err) {
-    error.value = err.message
+    for (const link of lines) {
+      try {
+        await api('/api/downloads', { method: 'POST', body: { url: link, name: lines.length === 1 && !torrentFile.value ? singleName : '' } })
+        added++
+      } catch (err) {
+        failedLinks.push(link)
+        failures.push(`${link}：${err.message}`)
+      }
+    }
+    if (torrentFile.value) {
+      try {
+        const form = new FormData()
+        form.append('file', torrentFile.value, torrentFile.value.name)
+        if (!lines.length && singleName) form.append('name', singleName)
+        await api('/api/downloads/torrent', { method: 'POST', body: form })
+        added++
+        torrentFile.value = null
+      } catch (err) {
+        failures.push(`${torrentFile.value.name}：${err.message}`)
+      }
+    }
+    urls.value = failedLinks.join('\n')
+    if (failures.length) dialogError.value = failures.join('\n')
+    if (added) {
+      notice.value = added > 1 ? `已加入 ${added} 个任务` : '已加入下载队列'
+      await load()
+    }
+    if (!failures.length) closeDialog(true)
   } finally {
     busy.value = false
   }

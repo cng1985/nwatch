@@ -577,8 +577,10 @@ textarea.text { height: auto; padding: 10px 12px; }
 .exp-slide b { display: block; margin-bottom: 6px; }
 .exp-slide p { margin: 0; white-space: pre-wrap; color: #314049; }
 .exp-empty { padding: 48px 16px; text-align: center; color: var(--muted); }
-.dl-form { display: grid; gap: 8px; margin-bottom: 0; }
-.dl-form .field { margin-bottom: 0; }
+.dl-links { min-height: 132px; line-height: 1.55; resize: vertical; }
+.dl-file { display: flex; align-items: center; gap: 10px; min-height: 40px; flex-wrap: wrap; }
+.dl-file small { color: var(--muted); }
+.dl-dialog-error { white-space: pre-line; }
 .dl-bar { height: 8px; background: #e8eef2; border-radius: 99px; overflow: hidden; margin-bottom: 6px; }
 .dl-bar i { display: block; height: 100%; background: var(--green); }
 .dl-error { color: var(--red); }
