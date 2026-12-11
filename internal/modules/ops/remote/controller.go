@@ -48,6 +48,8 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	use := middleware.Permit("remote.use")
 	authed.GET("/remote", read, ctl.info)
 	authed.GET("/remote/hosts", read, ctl.hosts)
+	authed.GET("/remote/hosts/export", write, ctl.exportHosts)
+	authed.POST("/remote/hosts/import", write, ctl.importHosts)
 	authed.POST("/remote/hosts", write, ctl.createHost)
 	authed.PUT("/remote/hosts/:id", write, ctl.updateHost)
 	authed.DELETE("/remote/hosts/:id", write, ctl.deleteHost)
@@ -88,6 +90,35 @@ func (ctl *Controller) info(c *gin.Context) {
 
 func (ctl *Controller) hosts(c *gin.Context) {
 	result, err := ctl.resource.ListHosts(c.Request.Context(), c.Query("q"))
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) exportHosts(c *gin.Context) {
+	data, err := ctl.resource.ExportHosts(c.Request.Context())
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="nwatch-remote-hosts.json"`)
+	c.Data(http.StatusOK, "application/octet-stream", data)
+}
+
+func (ctl *Controller) importHosts(c *gin.Context) {
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil || len(body) == 0 {
+		response.HandleError(c, errors.BadRequest("导入文件是空的"))
+		return
+	}
+	var file HostFile
+	if err := json.Unmarshal(body, &file); err != nil {
+		response.HandleError(c, errors.BadRequest("导入文件不是主机列表"))
+		return
+	}
+	result, err := ctl.resource.ImportHosts(c.Request.Context(), usernameOf(c), &file)
 	if err != nil {
 		response.HandleError(c, err)
 		return
