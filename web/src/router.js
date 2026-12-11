@@ -39,6 +39,7 @@ const router = createRouter({
         { path: 'scripts', component: Scripts, meta: { crumbs: ['工作空间', '脚本执行'], nav: '/scripts', perm: 'script.read' } },
         { path: 'cron', component: Cron, meta: { crumbs: ['工作空间', '定时任务'], nav: '/cron', perm: 'cron.read' } },
         { path: 'shell', component: () => import('./views/Shell.vue'), meta: { crumbs: ['工作空间', '在线终端'], nav: '/shell', perm: 'shell.use' } },
+        { path: 'files', component: () => import('./views/Files.vue'), meta: { crumbs: ['工作空间', '电脑文件'], nav: '/files', perm: 'files.read' } },
         { path: 'monitors', component: Monitors, meta: { crumbs: ['工作空间', '监控列表'], nav: '/monitors', perm: 'monitor.read' } },
         { path: 'monitors/new', component: MonitorEdit, meta: { crumbs: ['工作空间', '监控列表', '新增监控'], nav: '/monitors', perm: 'monitor.write' } },
         { path: 'monitors/:id/edit', component: MonitorEdit, meta: { crumbs: ['工作空间', '监控列表', '编辑监控'], nav: '/monitors', perm: 'monitor.write' } },

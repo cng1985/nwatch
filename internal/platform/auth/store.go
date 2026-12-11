@@ -125,10 +125,10 @@ func (s *Store) Ensure(cfg *config.Config, prefs *settings.Store) error {
 	if err := s.ensureRole(RoleAdmin, "管理员", "管理系统配置、用户、角色，以及全部监控和主机操作。", All(), true); err != nil {
 		return err
 	}
-	if err := s.ensureRole(RoleOperator, "运维", "管理监控、通知、脚本、定时任务、系统服务、Docker 和 Kubernetes，不能修改系统配置、使用在线终端或管理账号。", operatorPerms(), false); err != nil {
+	if err := s.ensureRole(RoleOperator, "运维", "管理监控、通知、脚本、定时任务、系统服务、Docker、Kubernetes 和电脑文件，不能修改系统配置、使用在线终端或管理账号。", operatorPerms(), false); err != nil {
 		return err
 	}
-	if err := s.ensureRole(RoleViewer, "只读", "查看监控、主机、告警、运行日志、Docker 和 Kubernetes。", viewerPerms(), false); err != nil {
+	if err := s.ensureRole(RoleViewer, "只读", "查看监控、主机、告警、运行日志、Docker、Kubernetes 和电脑文件。", viewerPerms(), false); err != nil {
 		return err
 	}
 	var count int64
@@ -198,7 +198,7 @@ func (s *Store) ensureRole(key, name, description string, perms []string, syncPe
 	if syncPerms && role.Permissions != string(raw) {
 		updates["permissions"] = string(raw)
 	}
-	if !syncPerms && samePermSet(role.Permissions, legacyPerms(key)) {
+	if !syncPerms && matchesAnyLegacy(role.Permissions, legacyPermSets(key)) {
 		updates["permissions"] = string(raw)
 		if role.Description != description {
 			updates["description"] = description
@@ -208,6 +208,15 @@ func (s *Store) ensureRole(key, name, description string, perms []string, syncPe
 		return nil
 	}
 	return s.db.Model(&role).Updates(updates).Error
+}
+
+func matchesAnyLegacy(stored string, sets [][]string) bool {
+	for _, keys := range sets {
+		if samePermSet(stored, keys) {
+			return true
+		}
+	}
+	return false
 }
 
 func samePermSet(stored string, keys []string) bool {

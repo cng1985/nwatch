@@ -6,6 +6,9 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -26,6 +29,7 @@ type Config struct {
 	Service    ServiceConfig    `yaml:"service"`
 	Docker     DockerConfig     `yaml:"docker"`
 	Kubernetes KubernetesConfig `yaml:"kubernetes"`
+	Files      FilesConfig      `yaml:"files"`
 }
 
 // AppConfig 记录启动定位参数。这些值先于 YAML 确定，YAML 中仅作展示且必须一致。
@@ -163,6 +167,13 @@ type KubernetesConfig struct {
 	Kubeconfig string `yaml:"kubeconfig"`
 }
 
+// FilesConfig 控制管理台里的电脑文件夹。Roots 为空时可以访问进程能读写的全部目录。
+type FilesConfig struct {
+	Enabled     bool     `yaml:"enabled"`
+	MaxUploadMB int      `yaml:"max_upload_mb"`
+	Roots       []string `yaml:"roots"`
+}
+
 // ShellConfig 控制管理台里的交互式终端。
 type ShellConfig struct {
 	Enabled     bool          `yaml:"enabled"`
@@ -221,6 +232,7 @@ func Default() *Config {
 		Service:    ServiceConfig{Enabled: true},
 		Docker:     DockerConfig{Enabled: true},
 		Kubernetes: KubernetesConfig{Enabled: true},
+		Files:      FilesConfig{Enabled: true, MaxUploadMB: 256},
 	}
 }
 
@@ -395,5 +407,49 @@ func (c *Config) normalizeCommon() error {
 	}
 	c.Kubernetes.Context = strings.TrimSpace(c.Kubernetes.Context)
 	c.Kubernetes.Kubeconfig = strings.TrimSpace(c.Kubernetes.Kubeconfig)
+	return c.normalizeFiles()
+}
+
+func (c *Config) normalizeFiles() error {
+	if c.Files.MaxUploadMB <= 0 {
+		c.Files.MaxUploadMB = 256
+	}
+	if c.Files.MaxUploadMB > 4096 {
+		return fmt.Errorf("files.max_upload_mb 不能超过 4096")
+	}
+	var roots []string
+	seen := map[string]struct{}{}
+	for _, raw := range c.Files.Roots {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if !filepath.IsAbs(raw) {
+			if strings.TrimSpace(c.App.BaseDir) == "" {
+				return fmt.Errorf("files.roots 使用相对路径时必须能确定程序目录: %s", raw)
+			}
+			raw = filepath.Join(c.App.BaseDir, raw)
+		}
+		raw = filepath.Clean(raw)
+		real, err := filepath.EvalSymlinks(raw)
+		if err != nil {
+			return fmt.Errorf("files.roots 必须是已存在的目录: %s", raw)
+		}
+		info, err := os.Stat(real)
+		if err != nil || !info.IsDir() {
+			return fmt.Errorf("files.roots 必须是已存在的目录: %s", raw)
+		}
+		real = filepath.Clean(real)
+		key := real
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(real)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		roots = append(roots, real)
+	}
+	c.Files.Roots = roots
 	return nil
 }

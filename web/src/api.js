@@ -55,8 +55,16 @@ export async function api(path, options = {}) {
   return payload.data
 }
 
-export async function download(path, filename) {
-  const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token() } })
+export async function download(path, filename, options = {}) {
+  const headers = new Headers(options.headers || {})
+  const current = token()
+  if (current) headers.set('Authorization', 'Bearer ' + current)
+  let body = options.body
+  if (body !== undefined && body !== null && typeof body !== 'string' && !(typeof FormData !== 'undefined' && body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json')
+    body = JSON.stringify(body)
+  }
+  const res = await fetch(path, { method: options.method || 'GET', headers, body })
   if (res.status === 401) {
     authExpired()
     throw new ApiError(401, '登录已过期')
@@ -77,4 +85,23 @@ export async function download(path, filename) {
   link.download = filename
   link.click()
   URL.revokeObjectURL(link.href)
+}
+
+export async function fetchBlob(path) {
+  const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token() } })
+  if (res.status === 401) {
+    authExpired()
+    throw new ApiError(401, '登录已过期')
+  }
+  const type = res.headers.get('Content-Type') || ''
+  if (!res.ok || type.includes('application/json')) {
+    let message = '读取失败'
+    try {
+      const payload = JSON.parse(await res.text())
+      if (payload.msg) message = payload.msg
+      if (payload.error) message = payload.error
+    } catch { /* 保留默认提示 */ }
+    throw new ApiError(res.status, message)
+  }
+  return res.blob()
 }

@@ -65,7 +65,7 @@ func NewServer(p Params, lc fx.Lifecycle) *Server {
 	}
 	// 信任代理为空时不信任任何代理，ClientIP 使用真实连接地址。
 	_ = s.engine.SetTrustedProxies(p.Cfg.Server.TrustedProxies)
-	s.engine.Use(middleware.Recovery(), middleware.RequestID(), middleware.MaxBody(maxBodyBytes()))
+	s.engine.Use(middleware.Recovery(), middleware.RequestID(), middleware.MaxBodyFunc(s.bodyLimit))
 	s.routes()
 	s.http = &http.Server{
 		Addr:              p.Cfg.Addr(),
@@ -87,10 +87,22 @@ func NewServer(p Params, lc fx.Lifecycle) *Server {
 	return s
 }
 
-// maxBodyBytes 是全局请求体上限。项目含 Excel 导入上传（单文件另限 8MB），
+// maxBodyBytes 是普通接口的请求体上限。项目含 Excel 导入上传（单文件另限 8MB），
 // 因此默认比规范普通 JSON 上限更宽松（见 docs/decisions.md）。
+// 电脑文件夹上传走 bodyLimit，使用 files.max_upload_mb。
 func maxBodyBytes() int64 {
 	return 1 << 24 // 16MB
+}
+
+func (s *Server) bodyLimit(c *gin.Context) int64 {
+	if c != nil && c.Request != nil && c.Request.URL != nil && c.Request.URL.Path == "/api/files/upload" {
+		mb := 256
+		if s.cfg != nil && s.cfg.Files.MaxUploadMB > 0 {
+			mb = s.cfg.Files.MaxUploadMB
+		}
+		return int64(mb) << 20
+	}
+	return maxBodyBytes()
 }
 
 // Engine 暴露引擎给静态资源注册等装配方。

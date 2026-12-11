@@ -27,6 +27,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
 	"github.com/cng1985/nwatch/internal/modules/ops/docker"
+	"github.com/cng1985/nwatch/internal/modules/ops/files"
 	"github.com/cng1985/nwatch/internal/modules/ops/kube"
 	"github.com/cng1985/nwatch/internal/modules/ops/service"
 	"github.com/cng1985/nwatch/internal/modules/ops/shell"
@@ -70,6 +71,8 @@ type testOptions struct {
 	kubeRunner      kube.Runner
 	kubeDisabled    bool
 	shellDisabled   bool
+	filesDisabled   bool
+	filesRoots      []string
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -137,6 +140,16 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 	if opts.kubeRunner != nil {
 		kubeMgr = kube.NewWithRunner(kube.Options{Enabled: !opts.kubeDisabled, Context: "lab"}, opts.kubeRunner)
 	}
+	cfg.Files.Enabled = !opts.filesDisabled
+	if opts.filesRoots != nil {
+		cfg.Files.Roots = opts.filesRoots
+	}
+	filesSvc := files.New(files.Options{
+		Enabled:   cfg.Files.Enabled,
+		MaxUpload: int64(cfg.Files.MaxUploadMB) << 20,
+		Roots:     cfg.Files.Roots,
+		DataDir:   cfg.App.DataDir,
+	})
 
 	registrars := []routing.Registrar{
 		access.NewController(access.NewResource(cfg, tokens, store)),
@@ -151,6 +164,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		service.NewController(service.NewResource(services)),
 		docker.NewController(docker.NewResource(dockerMgr)),
 		kube.NewController(kube.NewResource(kubeMgr)),
+		files.NewController(files.NewResource(filesSvc)),
 		adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)),
 		adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)),
 		adminlogview.NewController(adminlogview.NewResource(db)),

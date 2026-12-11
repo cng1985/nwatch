@@ -19,6 +19,8 @@ const (
 	PermCronRead     = "cron.read"
 	PermCronWrite    = "cron.write"
 	PermShellUse     = "shell.use"
+	PermFilesRead    = "files.read"
+	PermFilesWrite   = "files.write"
 
 	PermDockerRead  = "docker.read"
 	PermDockerWrite = "docker.write"
@@ -79,6 +81,8 @@ var catalog = []permDef{
 	{PermCronRead, "查看定时任务", "host", "主机"},
 	{PermCronWrite, "管理定时任务", "host", "主机"},
 	{PermShellUse, "使用在线终端", "host", "主机"},
+	{PermFilesRead, "查看电脑文件", "host", "主机"},
+	{PermFilesWrite, "管理电脑文件", "host", "主机"},
 
 	{PermDockerRead, "查看 Docker", "cluster", "容器"},
 	{PermDockerWrite, "管理 Docker", "cluster", "容器"},
@@ -166,6 +170,11 @@ func Normalize(keys []string) ([]string, error) {
 }
 
 func operatorPerms() []string {
+	return append(operatorPermsBeforeFiles(), PermFilesRead, PermFilesWrite)
+}
+
+// operatorPermsBeforeFiles 是加入电脑文件之前的运维默认权限。
+func operatorPermsBeforeFiles() []string {
 	return []string{
 		PermDashboardRead,
 		PermMonitorRead, PermMonitorWrite,
@@ -220,18 +229,23 @@ func legacyViewerPerms() []string {
 	}
 }
 
-func legacyPerms(key string) []string {
+func legacyPermSets(key string) [][]string {
 	switch key {
 	case RoleOperator:
-		return legacyOperatorPerms()
+		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles()}
 	case RoleViewer:
-		return legacyViewerPerms()
+		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles()}
 	default:
 		return nil
 	}
 }
 
 func viewerPerms() []string {
+	return append(viewerPermsBeforeFiles(), PermFilesRead)
+}
+
+// viewerPermsBeforeFiles 是加入电脑文件之前的只读默认权限。
+func viewerPermsBeforeFiles() []string {
 	return []string{
 		PermDashboardRead,
 		PermMonitorRead,

@@ -497,6 +497,87 @@ textarea.text { height: auto; padding: 10px 12px; }
 .live.bad { color: var(--red); }
 .live.bad i { background: var(--red); }
 
+.files-page { height: calc(100vh - 118px); min-height: 560px; display: flex; flex-direction: column; }
+.files-head { margin-bottom: 10px; }
+.files-head h1 { font-size: 24px; }
+.files-head p { font-size: 13px; }
+.exp { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: white; }
+.exp-nav-pane, .exp-main { min-height: 0; }
+.exp-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 228px 1fr; }
+.exp-nav-pane { border-right: 1px solid var(--line); background: #f7fafb; overflow: auto; padding: 8px 0 12px; }
+.exp-nav-label { margin: 10px 14px 4px; color: #8b9aa4; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.exp-place, .exp-tree-name, .exp-twist { border: 0; background: transparent; color: inherit; }
+.exp-place, .exp-tree-row { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; color: #24343d; font-size: 13px; text-align: left; }
+.exp-place.on, .exp-tree-row.on, .exp-place:hover, .exp-tree-row:hover { background: #e7f3ee; }
+.exp-place i, .exp-tree-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.exp-tree-row { padding-right: 8px; }
+.exp-tree-name { flex: 1; min-width: 0; height: 30px; padding: 0; }
+.exp-tree-name span, .exp-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-twist { width: 16px; height: 30px; color: #8b9aa4; flex: none; padding: 0; }
+.exp-glyph { width: 16px; height: 13px; position: relative; flex: none; display: inline-block; }
+.exp-glyph.folder { background: #f0b429; border-radius: 2px; }
+.exp-glyph.folder::before { content: ""; position: absolute; left: 0; top: -3px; width: 7px; height: 4px; background: #d89b1e; border-radius: 2px 2px 0 0; }
+.exp-glyph.drive { height: 11px; border: 1.6px solid #3b82f6; border-radius: 2px; box-shadow: inset 0 -3px 0 #dbeafe; }
+.exp-glyph.file { background: #f4f7f8; border: 1px solid #c5d0d8; border-radius: 2px; }
+.exp-glyph.file::after { content: ""; position: absolute; right: -1px; top: -1px; border-width: 0 5px 5px 0; border-style: solid; border-color: #d5dee5 #fff; }
+.exp-glyph.image { background: #efe8ff; border: 1px solid #c4b5fd; border-radius: 2px; }
+.exp-glyph.pdf { background: #fee2e2; border: 1px solid #fca5a5; border-radius: 2px; }
+.exp-glyph.doc { background: #dbeafe; border: 1px solid #93c5fd; border-radius: 2px; }
+.exp-glyph.sheet { background: #d1fae5; border: 1px solid #6ee7b7; border-radius: 2px; }
+.exp-glyph.slides { background: #ffedd5; border: 1px solid #fdba74; border-radius: 2px; }
+.exp-toolbar, .exp-commands { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.exp-commands { background: #fbfcfd; flex-wrap: wrap; }
+.exp-icon { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #314049; flex: none; }
+.exp-icon:disabled { opacity: .4; }
+.exp-address { flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: white; display: flex; align-items: center; padding: 0 8px; overflow: hidden; }
+.exp-address input { width: 100%; border: 0; outline: 0; height: 28px; font-size: 13px; background: transparent; }
+.exp-crumbs { display: flex; align-items: center; min-width: 0; overflow: auto; gap: 0; }
+.exp-crumbs button { border: 0; background: transparent; height: 24px; padding: 0 4px; border-radius: 5px; font-size: 13px; white-space: nowrap; }
+.exp-crumbs button:hover { background: #eef3f6; }
+.exp-crumbs i { color: #9aa8b1; font-style: normal; }
+.exp-search { width: 180px; flex: none; }
+.exp-check { display: inline-flex; align-items: center; gap: 6px; color: #60707b; font-size: 12px; margin-left: auto; }
+.exp-list { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
+.exp-list table { min-width: 640px; }
+.exp-list th { position: sticky; top: 0; background: #fbfcfd; z-index: 1; }
+.exp-list td { padding: 7px 12px; }
+.exp-list tbody tr { cursor: default; }
+.exp-list tbody tr:hover { background: #f5f8fa; }
+.exp-list tbody tr.on { background: #e5f6ef; }
+.exp-list tbody tr.drop { outline: 1px dashed #12b981; outline-offset: -2px; }
+.exp-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.exp-name b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-drop { position: absolute; inset: 8px; border: 1.5px dashed #12b981; border-radius: 12px; background: rgba(232, 248, 241, .92); display: grid; place-items: center; color: #0f7a52; font-weight: 700; pointer-events: none; }
+.exp-status { height: 32px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 12px; color: #60707b; font-size: 12px; background: #fbfcfd; }
+.exp-progress { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #f3fbf7; color: #0f7a52; font-size: 12px; }
+.exp-progress i { height: 4px; width: 120px; background: #d7f3e6; border-radius: 99px; overflow: hidden; }
+.exp-progress i b { display: block; height: 100%; background: var(--green); }
+.exp-menu { position: fixed; z-index: 30; min-width: 168px; background: white; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(16, 36, 48, .12); padding: 4px; }
+.exp-menu button { width: 100%; height: 32px; border: 0; background: transparent; border-radius: 7px; text-align: left; padding: 0 10px; font-size: 13px; }
+.exp-menu button:hover:not(:disabled) { background: #f3f6f8; }
+.exp-menu button:disabled { color: #b0bac2; }
+.exp-preview { position: fixed; inset: 0; z-index: 40; background: rgba(12, 24, 32, .55); display: grid; place-items: center; padding: 24px; }
+.exp-preview-panel { width: min(980px, 100%); height: min(860px, calc(100vh - 48px)); background: white; border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; }
+.exp-preview-panel.image { background: #10181d; color: white; }
+.exp-preview-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.exp-preview-panel.image .exp-preview-head { border-bottom-color: rgba(255,255,255,.08); }
+.exp-preview-head h2 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-preview-head .grow { flex: 1; }
+.exp-preview-body { flex: 1; min-height: 0; overflow: auto; }
+.exp-preview-body img { display: block; max-width: 100%; max-height: calc(100vh - 180px); margin: auto; object-fit: contain; }
+.exp-preview-body iframe { width: 100%; height: calc(100vh - 180px); border: 0; background: white; }
+.exp-pre { margin: 0; padding: 16px 18px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; }
+.exp-doc { padding: 22px 28px; line-height: 1.75; }
+.exp-doc p { margin: 0 0 10px; }
+.exp-table-wrap { padding: 12px; }
+.exp-table-wrap table { border: 1px solid var(--line); }
+.exp-table-wrap td, .exp-table-wrap th { border: 1px solid #e6edf2; padding: 6px 8px; font-size: 13px; }
+.exp-slides { display: grid; gap: 12px; padding: 16px; }
+.exp-slide { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #fbfcfd; }
+.exp-slide b { display: block; margin-bottom: 6px; }
+.exp-slide p { margin: 0; white-space: pre-wrap; color: #314049; }
+.exp-empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+
 @media (max-width: 1100px) {
   .login-page, .shell, .dash-grid, .editor, .stats, .form-grid, .meters { grid-template-columns: 1fr; }
   .types { grid-template-columns: repeat(2, 1fr); }
@@ -510,6 +591,10 @@ textarea.text { height: auto; padding: 10px 12px; }
   .stat + .stat { border-left: 0; border-top: 1px solid var(--line); }
   .preview { position: static; }
   .term-page { height: auto; min-height: 70vh; }
+  .files-page { height: auto; min-height: 70vh; }
+  .exp-body { grid-template-columns: 1fr; }
+  .exp-nav-pane { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .exp { min-height: 640px; }
   .monitor-page { height: auto; min-height: 70vh; }
   .monitor-board { height: 70vh; min-height: 360px; flex: none; }
   .term-card { min-height: 420px; }

@@ -93,3 +93,9 @@ kubernetes:
   enabled: true
   context: ""
   kubeconfig: ""
+
+# 管理台里的电脑文件夹。身份与进程相同。roots 留空表示可访问本机全部目录。
+files:
+  enabled: true
+  max_upload_mb: 256
+  roots: []

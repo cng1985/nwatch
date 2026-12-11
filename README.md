@@ -23,6 +23,7 @@ data/app.db
 - 执行记录保留：定时任务和脚本的执行记录默认保留 5 天，超期后删除，也可以改为移入存档表
 - 定时任务：用 5 段 cron 表达式执行脚本，或发起 HTTP/HTTPS 请求。POST 支持 JSON、Form、FormData、XML 和 Text。时间按系统配置里的时区计算，同一个任务不会重叠执行
 - 在线终端：登录后在管理台打开本机交互式 Shell。Linux 使用 bash 或 sh，Windows 10 1809 及以上通过 ConPTY 使用 PowerShell 或 cmd
+- 电脑文件：按资源管理器的方式浏览本机文件夹，上传文件和文件夹，下载，并预览图片、PDF、文本、Word、Excel 和 PowerPoint
 - 系统服务：在管理台列出本机 systemd 服务，启动、停止、重启，并用 journalctl 查看日志
 - Docker：列出本机容器和镜像，启动、停止、重启容器，并查看日志
 - Kubernetes：列出 Pod、Deployment、StatefulSet、DaemonSet 和 Service，滚动重启、调整副本，删除 Pod，并查看 Pod 日志
@@ -33,7 +34,7 @@ data/app.db
 - 邮件和所有已启用的通知渠道：连续失败达到阈值后，15 秒通知一次，45 秒再通知一次，之后每 1 分钟通知一次，直到服务恢复。关闭的渠道不发送。某一封邮件发送失败会持续重试，直到成功
 - 证书按 30/14/7/3/1/0 天阈值各提醒一次
 - 检测历史、分钟/小时/天统计、1 小时到 30 天可用率
-- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、证书、告警、通知、运行日志、分组、用户与角色、系统配置
+- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、电脑文件、证书、告警、通知、运行日志、分组、用户与角色、系统配置
 - 基于角色的访问控制：内置管理员、运维、只读，也可以自定义角色。一个用户可以有多个角色，菜单和接口都按权限控制
 - 配置导入导出，SQLite 备份
 - 监控列表导出、导入 Excel，便于批量修改和迁移
@@ -59,7 +60,7 @@ internal/modules/
                           metric、alert、dashboard、host、maintenance、script、shared
   notify/                 通知分组：notifier（渠道）、mailer（邮件）
   jobs/                   任务分组：cronjob
-  ops/                    运维分组：shell、service、docker、kube
+  ops/                    运维分组：shell、service、docker、kube、files
   admin/                  系统管理分组：access、settings、backup、logview
 configs/                  application.yaml、application-dev.yaml、application-pro.yaml
 web/                      Vue 3 管理台（src/）+ 构建产物（dist/）与 Go 嵌入
@@ -118,6 +119,7 @@ APP_SMTP_HOST / APP_SMTP_PORT / APP_SMTP_USERNAME / APP_SMTP_PASSWORD
 APP_SMTP_FROM / APP_SMTP_TO / APP_SMTP_ENCRYPTION / APP_SMTP_ENABLED
 APP_SHELL_ENABLED / APP_SERVICE_ENABLED / APP_DOCKER_ENABLED
 APP_KUBERNETES_ENABLED / APP_KUBE_CONTEXT / APP_KUBECONFIG
+APP_FILES_ENABLED / APP_FILES_MAX_UPLOAD_MB
 ```
 
 `APP_SMTP_ENCRYPTION` 可以是 `starttls`、`ssl` 或 `none`。收件人有多个时用逗号分隔。界面里保存的邮件配置会覆盖这里的环境变量。完整字段字典见 `docs/deployment.md`。
@@ -179,6 +181,18 @@ docker run --rm -p 8080:8080 \
 管理台的「主机资源」列出本机进程，可以按 CPU 或内存从高到低排序。CPU 按单个核心计算，多线程进程可以超过 100%。内存按常驻内存计算，并显示占物理内存的比例。列表约 15 秒刷新一次，默认显示占用最高的 80 个，最多 300 个。
 
 `GET /api/host/processes` 接受 `sort=cpu` 或 `sort=memory`，以及 `limit`。
+
+## 电脑文件
+
+管理台的「电脑文件」用来浏览本机文件夹，交互和 Windows 资源管理器相近：左侧是快速访问和磁盘，上方是地址栏，中间按名称、修改日期、类型和大小列出内容。双击文件夹进入，双击文件时如果能预览就打开预览。
+
+可以上传文件，也可以一次上传整个文件夹，目录结构会保留。同名普通文件会被覆盖。下载单个文件会直接保存；下载文件夹或同时选中多项时会打成 zip。图片和 PDF 在页面里打开，文本、Markdown、CSV、Word（docx）、Excel（xlsx）和 PowerPoint（pptx）也可以预览。旧版的 doc、xls、ppt 需要下载后用本地程序打开。
+
+操作身份与进程相同。默认能访问进程权限范围内的全部目录。如果只想开放一部分，在 `files.roots` 里写目录的绝对路径，页面就不能走到这些目录外面，符号链接也不行。不能删除磁盘根目录，也不能删除 `files.roots` 里配置的目录本身。
+
+单次上传默认不超过 256MB，可以改 `files.max_upload_mb`，或用 `APP_FILES_MAX_UPLOAD_MB`。关闭本功能可设置 `files.enabled: false`，或用 `APP_FILES_ENABLED=false`。
+
+查看用 `files.read`，上传、新建、重命名和删除用 `files.write`。管理员拥有这两项。仍保持内置默认权限的运维和只读角色，启动时会补上电脑文件；已经改过权限的角色保持原样，需要在「用户与角色」里勾选。
 
 ## 在线终端
 
@@ -251,9 +265,9 @@ history:
 
 管理台的「用户与角色」用来分配谁能看、谁能改。首次启动会创建三个内置角色，并把原来的管理员账号放进「管理员」：
 
-- 管理员：全部权限，包含系统配置、在线终端和账号管理
-- 运维：管理监控、分组、通知、脚本、定时任务、系统服务、Docker 和 Kubernetes，可以查看系统配置。不能修改配置、打开在线终端或管理账号
-- 只读：查看监控、主机、告警、通知、运行日志、Docker 和 Kubernetes
+- 管理员：全部权限，包含系统配置、在线终端、电脑文件和账号管理
+- 运维：管理监控、分组、通知、脚本、定时任务、系统服务、Docker、Kubernetes 和电脑文件，可以查看系统配置。不能修改配置、打开在线终端或管理账号
+- 只读：查看监控、主机、告警、通知、运行日志、Docker、Kubernetes 和电脑文件
 
 内置角色不能删除，管理员角色始终拥有全部权限。运维和只读的权限可以调整。也可以新建角色，勾选需要的权限。一个用户可以同时拥有多个角色，能做的事是这些角色的并集。
 
@@ -263,7 +277,7 @@ history:
 
 没有对应权限时，菜单里不显示入口，直接调用接口返回 `{"code":403,...}`。
 
-管理员角色会在启动时同步全部权限。已经存在的运维、只读角色如果还是原来的默认权限，启动时会补上 Docker 和 Kubernetes；权限已经被改过的角色保持原样，需要在「用户与角色」里另行勾选。
+管理员角色会在启动时同步全部权限。已经存在的运维、只读角色如果仍是某一次内置默认权限（加入容器管理之前，或加入电脑文件之前），启动时会更新为当前默认权限；权限已经被改过的角色保持原样，需要在「用户与角色」里另行勾选。
 
 ## 数据库支持
 

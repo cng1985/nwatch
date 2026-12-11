@@ -11,6 +11,7 @@ export const navGroups = [
       { to: '/scripts', label: '脚本执行', icon: 'script', perm: 'script.read' },
       { to: '/cron', label: '定时任务', icon: 'clock', perm: 'cron.read' },
       { to: '/shell', label: '在线终端', icon: 'terminal', perm: 'shell.use' },
+      { to: '/files', label: '电脑文件', icon: 'pc', perm: 'files.read' },
       { to: '/certificates', label: 'HTTPS 证书', icon: 'cert', perm: 'cert.read' },
     ],
   },
