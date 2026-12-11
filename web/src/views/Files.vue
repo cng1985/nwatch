@@ -1,21 +1,24 @@
 <template>
   <div class="files-page" :class="{ 'files-embedded': embedded }">
-    <div class="page-head files-head">
+    <div v-if="!embedded" class="page-head files-head">
       <div>
-        <h1>{{ embedded ? '远程文件' : '电脑文件' }}</h1>
-        <p v-if="embedded">浏览这台远程主机上的文件夹。上传、下载和预览与电脑文件相同。</p>
-        <p v-else>按资源管理器的方式浏览本机文件夹。可以上传文件和文件夹，下载，并预览图片、PDF、文本和 Office 文档。</p>
+        <h1>电脑文件</h1>
+        <p>按资源管理器的方式浏览本机文件夹。可以上传文件和文件夹，下载，并预览图片、PDF、文本和 Office 文档。</p>
       </div>
       <button class="btn ghost" :disabled="loading" @click="reload">刷新</button>
     </div>
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
-    <div v-if="notice" class="card card-pad" style="margin-bottom:10px">{{ notice }}</div>
+    <div v-if="notice" class="exp-toast">
+      <span>{{ notice }}</span>
+      <button type="button" aria-label="关闭提示" @click="showNotice('')">×</button>
+    </div>
     <div v-if="!enabled" class="card card-pad">{{ reason || '电脑文件夹已关闭' }}</div>
       <div v-else class="card exp" @dragenter.prevent="onDragEnter" @dragover.prevent="onDragOver" @dragleave="onDragLeave" @drop.prevent="onDrop">
       <div class="exp-toolbar">
         <button class="exp-icon" type="button" title="返回" :disabled="historyAt <= 0" @click="back">←</button>
         <button class="exp-icon" type="button" title="前进" :disabled="historyAt >= history.length - 1" @click="forward">→</button>
         <button class="exp-icon" type="button" title="向上" :disabled="computer" @click="up">↑</button>
+        <button v-if="embedded" class="exp-refresh" type="button" :disabled="loading" @click="reload">刷新</button>
         <button class="exp-icon" type="button" title="输入路径" @click="startEdit">/</button>
         <div class="exp-address" @dblclick="startEdit">
           <input v-if="editing" ref="pathInput" v-model="pathDraft" aria-label="路径" @keydown.enter.prevent="commitPath" @keydown.esc.prevent="editing = false" @blur="commitPath" />
@@ -296,8 +299,23 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKey)
   window.removeEventListener('paste', onPaste)
   stopPace()
+  if (noticeTimer) window.clearTimeout(noticeTimer)
   revoke()
 })
+
+let noticeTimer = 0
+function showNotice(text) {
+  notice.value = text || ''
+  if (noticeTimer) {
+    window.clearTimeout(noticeTimer)
+    noticeTimer = 0
+  }
+  if (!notice.value) return
+  noticeTimer = window.setTimeout(() => {
+    notice.value = ''
+    noticeTimer = 0
+  }, 5000)
+}
 
 function closeMenu() { menu.value = null }
 function revoke() {
@@ -576,10 +594,10 @@ async function saveDialog() {
     return
   }
   error.value = ''
-  notice.value = ''
+  showNotice('')
   if (isDemo()) {
     dialog.value = null
-    notice.value = '演示模式不会改动本机文件'
+    showNotice('演示模式不会改动本机文件')
     return
   }
   try {
@@ -600,13 +618,13 @@ async function removeSelected() {
   const text = rows.length === 1 ? `删除「${rows[0].name}」？` : `删除选中的 ${rows.length} 项？`
   if (!window.confirm(text + (folder ? '文件夹会连同里面的内容一起删除。' : '删除后不能从这里恢复。'))) return
   if (isDemo()) {
-    notice.value = '演示模式不会改动本机文件'
+    showNotice('演示模式不会改动本机文件')
     return
   }
   error.value = ''
   try {
     const data = await api(filesAPI('/delete'), { method: 'POST', body: { paths: rows.map((item) => item.path) } })
-    notice.value = data.deleted ? `已删除 ${data.deleted} 项` : ''
+    showNotice(data.deleted ? `已删除 ${data.deleted} 项` : '')
     if (data.failed?.length) error.value = data.failed.map((item) => item.error).join('；')
     selected.value = []
     treeKids.value = {}
@@ -632,7 +650,7 @@ async function downloadSelected() {
 }
 async function downloadPath(filePath, filename) {
   if (!filePath || isDemo()) {
-    if (isDemo()) notice.value = '演示模式不能下载本机文件'
+    if (isDemo()) showNotice('演示模式不能下载本机文件')
     return
   }
   try {
@@ -693,11 +711,11 @@ async function uploadEntries(list, dest) {
     return
   }
   if (isDemo()) {
-    notice.value = `演示模式不会上传这 ${list.length} 个文件`
+    showNotice(`演示模式不会上传这 ${list.length} 个文件`)
     return
   }
   error.value = ''
-  notice.value = ''
+  showNotice('')
   const totalBytes = list.reduce((sum, item) => sum + item.file.size, 0)
   const progress = new Map(list.map((item) => [item.rel, 0]))
   uploadSamples = []
@@ -735,7 +753,7 @@ async function uploadEntries(list, dest) {
   try {
     await Promise.all([worker(), worker()])
     if (failed) throw failed
-    notice.value = resumed ? `已上传 ${done} 个文件，中断过的文件从断点继续` : `已上传 ${done} 个文件`
+    showNotice(resumed ? `已上传 ${done} 个文件，中断过的文件从断点继续` : `已上传 ${done} 个文件`)
     treeKids.value = {}
     await loadList()
   } catch (err) {

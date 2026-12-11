@@ -1,24 +1,18 @@
 <template>
   <div class="rt-page" :class="{ full: fullscreen }">
-    <div class="rt-top">
-      <div class="rt-title"><Icon name="terminal" /> 远程终端</div>
-      <div class="rt-actions">
-        <button v-if="canWrite" type="button" class="rt-cert" @click="keyOpen = true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19 6v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z" /><path d="m9 12 2 2 4-4" /></svg>
-          证书管理
-        </button>
-        <button v-if="canWrite" type="button" class="btn primary rt-new" @click="openHost()"><Icon name="plus" /> 新建会话</button>
-      </div>
-    </div>
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
     <div v-if="notice" class="card card-pad">{{ notice }}</div>
     <div class="rt-board" :class="{ 'side-off': !sideOpen }">
       <template v-if="sideOpen">
         <div class="rt-side-head">
           <span>主机列表</span>
-          <button type="button" class="rt-fold" aria-label="收起主机列表" @click="toggleSide">
+          <div class="rt-side-tools">
+            <button v-if="canWrite" type="button" class="rt-mini" title="证书管理" @click="keyOpen = true">证书</button>
+            <button v-if="canWrite" type="button" class="rt-mini primary" title="新建会话" @click="openHost()">新建</button>
+            <button type="button" class="rt-fold" aria-label="收起主机列表" @click="toggleSide">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.5 5 8l4 4.5M13 3.5 9 8l4 4.5" /></svg>
-          </button>
+            </button>
+          </div>
         </div>
         <label class="rt-search">
           <Icon name="search" />
@@ -49,6 +43,8 @@
         </div>
       </template>
       <div v-else class="rt-rail">
+        <button v-if="canWrite" type="button" class="rt-rail-tool" title="证书管理" @click="keyOpen = true">证</button>
+        <button v-if="canWrite" type="button" class="rt-rail-tool primary" title="新建会话" @click="openHost()">+</button>
         <button type="button" class="rt-fold" aria-label="展开主机列表" @click="toggleSide">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10 8 6 12.5M12.5 3.5v9" /></svg>
         </button>

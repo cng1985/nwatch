@@ -24,8 +24,8 @@
         </div>
       </div>
     </aside>
-    <section class="main">
-      <header class="topbar">
+    <section class="main" :class="{ bare: route.meta.bare }">
+      <header v-if="!route.meta.bare" class="topbar">
         <div class="crumbs">
           <span v-for="(item, index) in crumbs" :key="item">
             <b v-if="index === crumbs.length - 1">{{ item }}</b>
