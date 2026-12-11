@@ -97,13 +97,15 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import Icon from '../components/Icon.vue'
 import { ApiError, api, token } from '../api'
 import { clock, isDemo } from '../format'
+
+defineOptions({ name: 'Shell' })
 
 const info = ref(null)
 const pageError = ref('')
@@ -235,7 +237,8 @@ function scheduleResize(id) {
 
 function sendResize(id) {
   const item = terms.get(id)
-  if (!item?.term || !item.fit || disposed || id !== activeId.value) return
+  const el = document.getElementById('term-host-' + id)
+  if (!item?.term || !item.fit || disposed || id !== activeId.value || document.hidden || !el || el.clientWidth < 40 || el.clientHeight < 40) return
   item.fit.fit()
   if (!item.socket || item.socket.readyState !== WebSocket.OPEN) return
   if (item.term.cols < 20 || item.term.rows < 5) return
@@ -309,6 +312,7 @@ async function connect(id) {
   const item = terms.get(id)
   const tab = tabById(id)
   if (!item || !tab || tab.status === 'demo') return
+  item.manualClose = false
   const current = ++item.attempt
   tab.error = ''
   pageError.value = ''
@@ -327,6 +331,7 @@ async function connect(id) {
     ws.binaryType = 'arraybuffer'
     ws.onopen = () => {
       if (item.socket !== ws) return
+      item.retries = 0
       tab.status = 'connected'
       sendResize(id)
       if (id === activeId.value) item.term?.focus()
@@ -347,10 +352,22 @@ async function connect(id) {
     ws.onclose = () => {
       if (item.socket !== ws) return
       item.socket = null
-      if (tab.status === 'connected' || tab.status === 'connecting') {
-        tab.status = 'closed'
+      if (disposed || tab.status === 'demo' || item.manualClose) {
+        if (tab.status === 'connected' || tab.status === 'connecting') tab.status = 'closed'
         refreshInfo()
+        return
       }
+      item.retries = (item.retries || 0) + 1
+      if (item.retries > 5) {
+        tab.status = 'closed'
+        tab.error = '终端连接已断开'
+        refreshInfo()
+        return
+      }
+      tab.status = 'connecting'
+      window.setTimeout(() => {
+        if (!disposed && terms.has(id) && !item.manualClose) connect(id)
+      }, 400)
     }
   } catch (err) {
     if (current !== item.attempt || disposed) return
@@ -422,6 +439,7 @@ function disconnect() {
   const tab = tabById(id)
   const item = terms.get(id)
   if (!tab || !item || tab.status === 'demo') return
+  item.manualClose = true
   item.attempt += 1
   closeSocket(id)
   tab.status = 'closed'
@@ -479,7 +497,25 @@ async function loadAudits() {
   }
 }
 
+function onVisible() {
+  if (!document.hidden) wakeShell()
+}
+
+function wakeShell() {
+  const id = activeId.value
+  const tab = tabById(id)
+  const item = terms.get(id)
+  if (!tab || !item) return
+  nextTick(() => {
+    sendResize(id)
+    item.term?.focus()
+    if (tab.status !== 'connected' || item.manualClose) return
+    if (!item.socket || item.socket.readyState !== WebSocket.OPEN) connect(id)
+  })
+}
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', onVisible)
   if (!isDemo() && token()) {
     try {
       info.value = await api('/api/shell')
@@ -492,8 +528,10 @@ onMounted(async () => {
   await openTab({ force: true })
 })
 
+onActivated(() => wakeShell())
 onBeforeUnmount(() => {
   disposed = true
+  document.removeEventListener('visibilitychange', onVisible)
   for (const tab of tabs.value) {
     const item = terms.get(tab.id)
     if (!item) continue

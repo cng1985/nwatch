@@ -622,20 +622,39 @@ func serveRemote(conn *websocket.Conn, sess *live, stdin io.WriteCloser, stdout 
 	ready, _ := json.Marshal(map[string]any{"type": "ready", "sessionId": sess.id, "cols": cols, "rows": rows})
 	_ = write(websocket.TextMessage, ready)
 	conn.SetReadLimit(256 * 1024)
-	_ = conn.SetReadDeadline(time.Now().Add(70 * time.Second))
-	conn.SetPongHandler(func(string) error {
+	refreshRead := func() error {
 		return conn.SetReadDeadline(time.Now().Add(70 * time.Second))
-	})
+	}
+	_ = refreshRead()
+	conn.SetPongHandler(func(string) error { return refreshRead() })
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-outputDone:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				err := conn.WriteControl(websocket.PingMessage, []byte("p"), time.Now().Add(5*time.Second))
+				writeMu.Unlock()
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil {
 			break
 		}
+		_ = refreshRead()
 		sess.Touch()
 		switch kind {
 		case websocket.BinaryMessage:
 			if _, err := stdin.Write(data); err != nil {
-				<-outputDone
 				return
 			}
 		case websocket.TextMessage:
@@ -650,7 +669,6 @@ func serveRemote(conn *websocket.Conn, sess *live, stdin io.WriteCloser, stdout 
 			}
 		}
 	}
-	<-outputDone
 }
 
 func (ctl *Controller) serve(c *gin.Context, name string, mod time.Time, file io.ReadSeeker, inline bool) {

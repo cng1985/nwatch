@@ -277,7 +277,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -286,6 +286,8 @@ import Icon from '../components/Icon.vue'
 import { api, download } from '../api'
 import { bytes, isDemo } from '../format'
 import { can } from '../session'
+
+defineOptions({ name: 'Remote' })
 
 const hosts = ref([])
 const keys = ref([])
@@ -340,13 +342,16 @@ watch(activeId, async () => {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('click', closeMenus)
+  document.addEventListener('visibilitychange', onVisible)
   load()
   startStats()
 })
+onActivated(() => wakeActive())
 onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('click', closeMenus)
+  document.removeEventListener('visibilitychange', onVisible)
   stopStats()
   for (const tab of tabs.value) destroyTerm(tab.id)
 })
@@ -471,6 +476,23 @@ function applyDemoHosts(file) {
   }
   hosts.value = next
   return { created, updated, notes }
+}
+
+function onVisible() {
+  if (!document.hidden) wakeActive()
+}
+
+function wakeActive() {
+  const id = activeId.value
+  if (!id) return
+  nextTick(() => {
+    fitTab(id)
+    terms.get(id)?.term?.focus()
+    const tab = tabById(id)
+    const slot = terms.get(id)
+    if (!tab || tab.pane !== 'term' || tab.status !== 'connected') return
+    if (!slot?.socket || slot.socket.readyState !== WebSocket.OPEN) resumeSocket(id)
+  })
 }
 
 async function load() {
@@ -653,7 +675,7 @@ function setPane(pane) {
   if (!tab) return
   tab.pane = pane
   if (pane === 'monitor' && (isDemo() || tab.status === 'demo')) showDemoStats(tab)
-  if (pane === 'term') nextTick(() => fitTab(tab.id))
+  if (pane === 'term') wakeActive()
 }
 
 function tabById(id) {
@@ -802,7 +824,8 @@ function mountTerm(id) {
 
 function fitTab(id) {
   const slot = terms.get(id)
-  if (!slot || activeId.value !== id) return
+  const el = document.getElementById('remote-term-' + id)
+  if (!slot || activeId.value !== id || document.hidden || !el || el.clientWidth < 40 || el.clientHeight < 40) return
   slot.fit?.fit()
   const view = slot.term
   if (view && slot.socket?.readyState === WebSocket.OPEN && view.cols >= 20 && view.rows >= 5) {
@@ -827,7 +850,10 @@ async function openSocket(id, ticket) {
   const ws = new WebSocket(wsURL(ticket, slot))
   slot.socket = ws
   ws.binaryType = 'arraybuffer'
-  ws.onopen = () => fitTab(id)
+  ws.onopen = () => {
+    slot.retries = 0
+    fitTab(id)
+  }
   ws.onmessage = (ev) => {
     if (slot.socket !== ws || !slot.term) return
     if (typeof ev.data === 'string') {
@@ -844,7 +870,40 @@ async function openSocket(id, ticket) {
     slot.term.write(new Uint8Array(ev.data))
   }
   ws.onclose = () => {
-    if (slot.socket === ws) slot.socket = null
+    if (slot.socket !== ws) return
+    slot.socket = null
+    if (disposed) return
+    const tab = tabById(id)
+    if (!tab || tab.status === 'closed' || tab.status === 'demo') return
+    slot.retries = (slot.retries || 0) + 1
+    if (slot.retries > 5) {
+      tab.status = 'closed'
+      slot.term?.write('\r\n\x1b[90m终端连接已断开\x1b[0m\r\n')
+      return
+    }
+    window.setTimeout(() => resumeSocket(id), 400)
+  }
+}
+
+async function resumeSocket(id) {
+  const tab = tabById(id)
+  const slot = terms.get(id)
+  if (!tab?.session || disposed || !slot || slot.resuming || isDemo() || String(tab.session.sessionId || '').startsWith('demo')) return
+  if (slot.socket && (slot.socket.readyState === WebSocket.OPEN || slot.socket.readyState === WebSocket.CONNECTING)) return
+  slot.resuming = true
+  tab.status = 'connecting'
+  try {
+    const data = await api('/api/remote/sessions/' + tab.session.sessionId + '/ticket', { method: 'POST', body: {} })
+    if (disposed || !tabById(id)) return
+    closeSocket(id)
+    await openSocket(id, data.ticket)
+    tab.status = 'connected'
+  } catch (err) {
+    tab.status = 'closed'
+    error.value = err.message
+    slot.term?.write(`\r\n\x1b[90m${err.message || '会话已断开'}\x1b[0m\r\n`)
+  } finally {
+    slot.resuming = false
   }
 }
 
