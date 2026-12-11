@@ -38,10 +38,14 @@
         <label class="exp-check"><input v-model="showHidden" type="checkbox" @change="onHidden" /> 显示隐藏项</label>
       </div>
       <div v-if="upload.active" class="exp-progress">
+        <span class="exp-progress-pct">{{ uploadPercent }}</span>
+        <i><b :style="{ width: uploadPercent }"></b></i>
         <span v-if="upload.totalBytes">{{ bytes(upload.sent) }} / {{ bytes(upload.totalBytes) }}</span>
         <span v-else>正在上传 {{ upload.done }}/{{ upload.total }}</span>
-        <i><b :style="{ width: uploadPercent }"></b></i>
-        <span>{{ upload.label }}</span>
+        <span>{{ upload.speed ? bytes(upload.speed) + '/s' : '正在计算速度' }}</span>
+        <span>{{ remainText }}</span>
+        <span>{{ elapsedText }}</span>
+        <span class="exp-progress-name">{{ upload.label }}</span>
       </div>
       <div class="exp-body">
         <aside class="exp-nav-pane">
@@ -160,7 +164,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FolderBranch from '../components/FolderBranch.vue'
 import Icon from '../components/Icon.vue'
 import { api, download, fetchBlob } from '../api'
-import { bytes, clock, isDemo } from '../format'
+import { bytes, clock, formatElapsed, formatRemain, isDemo, nextUploadPace } from '../format'
 import { can } from '../session'
 
 const props = defineProps({
@@ -208,7 +212,10 @@ const preview = ref({ open: false })
 const sheetAt = ref(0)
 const dragging = ref(false)
 const dropPath = ref('')
-const upload = ref({ active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '' })
+const upload = ref({ active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '', speed: 0, eta: null, elapsed: 0 })
+let uploadSamples = []
+let uploadStarted = 0
+let paceTimer = 0
 const fileInput = ref(null)
 const dirInput = ref(null)
 let blobUrl = ''
@@ -243,6 +250,8 @@ const uploadPercent = computed(() => {
   if (!upload.value.total) return '0%'
   return Math.min(100, Math.round((upload.value.done / upload.value.total) * 100)) + '%'
 })
+const remainText = computed(() => formatRemain(upload.value.eta))
+const elapsedText = computed(() => formatElapsed(upload.value.elapsed))
 const dropLabel = computed(() => {
   const hit = items.value.find((item) => item.path === dropPath.value)
   return hit ? hit.name : (crumbs.value.at(-1)?.name || '当前文件夹')
@@ -286,6 +295,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('click', closeMenu)
   window.removeEventListener('keydown', onWindowKey)
   window.removeEventListener('paste', onPaste)
+  stopPace()
   revoke()
 })
 
@@ -690,7 +700,10 @@ async function uploadEntries(list, dest) {
   notice.value = ''
   const totalBytes = list.reduce((sum, item) => sum + item.file.size, 0)
   const progress = new Map(list.map((item) => [item.rel, 0]))
-  upload.value = { active: true, done: 0, total: list.length, sent: 0, totalBytes, label: list[0].rel }
+  uploadSamples = []
+  uploadStarted = performance.now()
+  upload.value = { active: true, done: 0, total: list.length, sent: 0, totalBytes, label: list[0].rel, speed: 0, eta: null, elapsed: 0 }
+  startPace()
   const queue = list.slice()
   let failed = null
   let done = 0
@@ -698,7 +711,8 @@ async function uploadEntries(list, dest) {
   const publish = (label) => {
     let sent = 0
     for (const value of progress.values()) sent += value
-    upload.value = { ...upload.value, sent, label: label || upload.value.label, done }
+    const pace = applyPace(sent, totalBytes)
+    upload.value = { ...upload.value, sent, label: label || upload.value.label, done, speed: pace.speed, eta: pace.eta, elapsed: pace.elapsed }
   }
   async function worker() {
     while (!failed) {
@@ -729,8 +743,28 @@ async function uploadEntries(list, dest) {
     treeKids.value = {}
     await loadList()
   } finally {
-    upload.value = { active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '' }
+    stopPace()
+    uploadSamples = []
+    upload.value = { active: false, done: 0, total: 0, sent: 0, totalBytes: 0, label: '', speed: 0, eta: null, elapsed: 0 }
   }
+}
+function applyPace(sent, totalBytes) {
+  const pace = nextUploadPace(uploadSamples, sent, totalBytes, performance.now(), uploadStarted)
+  uploadSamples = pace.samples
+  return pace
+}
+function startPace() {
+  stopPace()
+  paceTimer = window.setInterval(() => {
+    if (!upload.value.active) return
+    const pace = applyPace(upload.value.sent, upload.value.totalBytes)
+    upload.value = { ...upload.value, speed: pace.speed, eta: pace.eta, elapsed: pace.elapsed }
+  }, 500)
+}
+function stopPace() {
+  if (!paceTimer) return
+  window.clearInterval(paceTimer)
+  paceTimer = 0
 }
 async function uploadOne(item, dest, onSent) {
   const file = item.file
