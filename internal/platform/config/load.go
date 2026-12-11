@@ -207,6 +207,7 @@ var envBindings = []envBinding{
 	{"APP_DOWNLOAD_MAX_CONCURRENT", "", func(c *Config, v string) { setInt(v, &c.Download.MaxConcurrent) }},
 	{"APP_DOWNLOAD_MAX_FILE_MB", "", func(c *Config, v string) { setInt(v, &c.Download.MaxFileMB) }},
 	{"APP_DOWNLOAD_TORRENT", "", func(c *Config, v string) { c.Download.Torrent = truthy(v) }},
+	{"APP_REMOTE_ENABLED", "", func(c *Config, v string) { c.Remote.Enabled = truthy(v) }},
 }
 
 func (c *Config) applyEnv() {

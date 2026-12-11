@@ -1,9 +1,10 @@
 <template>
-  <div class="files-page">
+  <div class="files-page" :class="{ 'files-embedded': embedded }">
     <div class="page-head files-head">
       <div>
-        <h1>电脑文件</h1>
-        <p>按资源管理器的方式浏览本机文件夹。可以上传文件和文件夹，下载，并预览图片、PDF、文本和 Office 文档。</p>
+        <h1>{{ embedded ? '远程文件' : '电脑文件' }}</h1>
+        <p v-if="embedded">浏览这台远程主机上的文件夹。上传、下载和预览与电脑文件相同。</p>
+        <p v-else>按资源管理器的方式浏览本机文件夹。可以上传文件和文件夹，下载，并预览图片、PDF、文本和 Office 文档。</p>
       </div>
       <button class="btn ghost" :disabled="loading" @click="reload">刷新</button>
     </div>
@@ -161,6 +162,16 @@ import { api, download, fetchBlob } from '../api'
 import { bytes, clock, isDemo } from '../format'
 import { can } from '../session'
 
+const props = defineProps({
+  apiBase: { type: String, default: '/api/files' },
+  writePerm: { type: String, default: 'files.write' },
+  embedded: { type: Boolean, default: false },
+})
+
+function filesAPI(suffix) {
+  return props.apiBase + suffix
+}
+
 const places = ref([])
 const drives = ref([])
 const enabled = ref(true)
@@ -201,7 +212,7 @@ const dirInput = ref(null)
 let blobUrl = ''
 let dragDepth = 0
 
-const canWrite = computed(() => enabled.value && can('files.write'))
+const canWrite = computed(() => enabled.value && can(props.writePerm))
 const inFolder = computed(() => !computer.value && !!path.value)
 const visibleItems = computed(() => {
   const q = keyword.value.trim().toLowerCase()
@@ -336,7 +347,7 @@ async function loadPlaces() {
     return
   }
   try {
-    const data = await api('/api/files/places')
+    const data = await api(filesAPI('/places'))
     enabled.value = !!data.enabled
     reason.value = data.reason || ''
     places.value = data.places || []
@@ -362,7 +373,7 @@ async function loadList() {
       cacheDirs(path.value, rows)
       return
     }
-    const data = await api('/api/files?path=' + encodeURIComponent(path.value) + hiddenQuery())
+    const data = await api(filesAPI('?path=' + encodeURIComponent(path.value) + hiddenQuery()))
     items.value = data.items || []
     computer.value = !!data.computer
     parent.value = data.parent || ''
@@ -410,7 +421,7 @@ async function loadTree(folder) {
     cacheDirs(folder, demoTree[folder] || [])
     return
   }
-  const data = await api('/api/files?path=' + encodeURIComponent(folder) + hiddenQuery())
+  const data = await api(filesAPI('?path=' + encodeURIComponent(folder) + hiddenQuery()))
   cacheDirs(folder, data.items || [])
 }
 
@@ -554,8 +565,8 @@ async function saveDialog() {
     return
   }
   try {
-    if (current.mode === 'mkdir') await api('/api/files/mkdir', { method: 'POST', body: { path: current.path, name } })
-    else await api('/api/files/rename', { method: 'POST', body: { path: current.path, name } })
+    if (current.mode === 'mkdir') await api(filesAPI('/mkdir'), { method: 'POST', body: { path: current.path, name } })
+    else await api(filesAPI('/rename'), { method: 'POST', body: { path: current.path, name } })
     dialog.value = null
     treeKids.value = {}
     await loadList()
@@ -576,7 +587,7 @@ async function removeSelected() {
   }
   error.value = ''
   try {
-    const data = await api('/api/files/delete', { method: 'POST', body: { paths: rows.map((item) => item.path) } })
+    const data = await api(filesAPI('/delete'), { method: 'POST', body: { paths: rows.map((item) => item.path) } })
     notice.value = data.deleted ? `已删除 ${data.deleted} 项` : ''
     if (data.failed?.length) error.value = data.failed.map((item) => item.error).join('；')
     selected.value = []
@@ -596,7 +607,7 @@ async function downloadSelected() {
     return
   }
   try {
-    await download('/api/files/download', '文件.zip', { method: 'POST', body: { paths: rows.map((item) => item.path) } })
+    await download(filesAPI('/download'), '文件.zip', { method: 'POST', body: { paths: rows.map((item) => item.path) } })
   } catch (err) {
     error.value = err.message
   }
@@ -607,7 +618,7 @@ async function downloadPath(filePath, filename) {
     return
   }
   try {
-    await download('/api/files/download?path=' + encodeURIComponent(filePath), filename || 'download')
+    await download(filesAPI('/download?path=' + encodeURIComponent(filePath)), filename || 'download')
   } catch (err) {
     error.value = err.message
   }
@@ -623,10 +634,10 @@ async function openPreview(item) {
   }
   preview.value = { open: true, loading: true, name: item.name, path: item.path }
   try {
-    const data = await api('/api/files/preview?path=' + encodeURIComponent(item.path))
+    const data = await api(filesAPI('/preview?path=' + encodeURIComponent(item.path)))
     let url = ''
     if ((data.kind === 'image' || data.kind === 'pdf') && !data.message) {
-      const blob = await fetchBlob('/api/files/raw?path=' + encodeURIComponent(item.path))
+      const blob = await fetchBlob(filesAPI('/raw?path=' + encodeURIComponent(item.path)))
       url = URL.createObjectURL(blob)
       blobUrl = url
     }
@@ -693,7 +704,7 @@ async function uploadEntries(list, dest) {
         form.append('relative', item.rel)
         form.append('file', item.file, item.rel)
       }
-      const data = await api('/api/files/upload?path=' + encodeURIComponent(dest), { method: 'POST', body: form })
+      const data = await api(filesAPI('/upload?path=' + encodeURIComponent(dest)), { method: 'POST', body: form })
       done += data.saved || group.length
       upload.value = { ...upload.value, done }
     }

@@ -59,13 +59,36 @@ type Preview struct {
 
 // Preview 读取可以在页面上展示的内容。
 func (s *Service) Preview(path string) (Preview, error) {
-	full, info, err := s.openInfo(path)
+	full, _, err := s.openInfo(path)
 	if err != nil {
 		return Preview{}, err
 	}
+	view, err := InspectFile(full)
+	if err != nil {
+		return Preview{}, err
+	}
+	view.Path = full
+	return view, nil
+}
+
+// InspectFile 预览一个已经落在本机的文件，不再做根目录校验。调用方必须保证路径可信。
+func InspectFile(path string) (Preview, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Preview{}, ErrNotFound
+		}
+		if os.IsPermission(err) {
+			return Preview{}, ErrDenied
+		}
+		return Preview{}, err
+	}
+	if info.IsDir() {
+		return Preview{}, ErrNotDir
+	}
 	view := Preview{
 		Name: info.Name(),
-		Path: full,
+		Path: path,
 		Kind: kindOf(info.Name()),
 		Mime: mimeOf(info.Name()),
 		Size: info.Size(),
@@ -82,24 +105,30 @@ func (s *Service) Preview(path string) (Preview, error) {
 		view.Message = "旧版 Office 文档请下载后用本地程序打开"
 		return view, nil
 	case "csv":
-		return fillCSV(view, full)
+		return fillCSV(view, path)
 	case "document":
-		return fillDocx(view, full)
+		return fillDocx(view, path)
 	case "sheet":
-		return fillXLSX(view, full)
+		return fillXLSX(view, path)
 	case "slides":
-		return fillPPTX(view, full)
+		return fillPPTX(view, path)
 	case "text":
-		return fillText(view, full, true)
+		return fillText(view, path, true)
 	default:
 		if info.Size() > maxTextBytes {
 			view.Kind = "unsupported"
 			view.Message = "这个文件不能在页面上预览"
 			return view, nil
 		}
-		return fillText(view, full, false)
+		return fillText(view, path, false)
 	}
 }
+
+// KindOf 按文件名判断预览类型。
+func KindOf(name string) string { return kindOf(name) }
+
+// MimeOf 按文件名返回预览用的内容类型。
+func MimeOf(name string) string { return mimeOf(name) }
 
 // OpenRaw 打开图片或 PDF，供页面内嵌预览。调用方负责关闭文件。
 func (s *Service) OpenRaw(path string) (*os.File, os.FileInfo, error) {

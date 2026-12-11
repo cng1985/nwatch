@@ -38,7 +38,7 @@
 | 脚本 | POST /api/scripts/run、GET /api/scripts/runs、/api/scripts/runs/:id |
 | 通知 | GET/POST /api/notifiers、PUT/DELETE /api/notifiers/:id、POST .../:id/test、GET /api/notification-logs |
 | 定时任务 | GET/POST /api/cron-jobs、GET/PUT/DELETE /api/cron-jobs/:id、POST .../:id/enable|disable|run、GET .../:id/runs、GET /api/cron-runs、GET /api/cron/preview |
-| 运维 | GET /api/services[.../:name/logs]、POST /api/services/:name/start|stop|restart、/api/docker/*、/api/kubernetes/*、GET /api/shell、/api/shell/commands、POST /api/shell/ticket、GET /api/shell/ws（票据）、GET /api/files/places、GET /api/files、GET /api/files/preview、GET /api/files/raw、GET/POST /api/files/download、POST /api/files/mkdir、/rename、/delete、/upload、GET/POST /api/downloads、POST /api/downloads/torrent、POST /api/downloads/:id/pause|resume、DELETE /api/downloads/:id |
+| 运维 | GET /api/services[.../:name/logs]、POST /api/services/:name/start|stop|restart、/api/docker/*、/api/kubernetes/*、GET /api/shell、/api/shell/commands、POST /api/shell/ticket、GET /api/shell/ws（票据）、GET /api/files/places、GET /api/files、GET /api/files/preview、GET /api/files/raw、GET/POST /api/files/download、POST /api/files/mkdir、/rename、/delete、/upload、GET/POST /api/downloads、POST /api/downloads/torrent、POST /api/downloads/:id/pause|resume、DELETE /api/downloads/:id、GET /api/remote、/api/remote/hosts、/api/remote/keys、POST /api/remote/sessions、POST /api/remote/sessions/:id/ticket、GET /api/remote/ws（票据）、/api/remote/sessions/:id/files/* |
 | 系统 | GET/PUT /api/settings、PUT /api/settings/mail、POST /api/settings/mail/test、GET/POST /api/backup、GET /api/export、POST /api/import、GET /api/logs |
 | 健康 | GET /health/live、/health/ready、/health、/version（公开） |
 

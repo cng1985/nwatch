@@ -25,6 +25,7 @@ data/app.db
 - 在线终端：登录后在管理台打开本机交互式 Shell。Linux 使用 bash 或 sh，Windows 10 1809 及以上通过 ConPTY 使用 PowerShell 或 cmd
 - 电脑文件：按资源管理器的方式浏览本机文件夹，上传文件和文件夹，下载，并预览图片、PDF、文本、Word、Excel 和 PowerPoint
 - 离线下载：把 HTTP、HTTPS、FTP、FTPS 和种子（磁力链接或 .torrent）下载到本机，关掉页面也会继续
+- 远程终端：用账号密码或登录证书连接 SSH 主机，打开终端，并按电脑文件的方式访问远程文件夹
 - 系统服务：在管理台列出本机 systemd 服务，启动、停止、重启，并用 journalctl 查看日志
 - Docker：列出本机容器和镜像，启动、停止、重启容器，并查看日志
 - Kubernetes：列出 Pod、Deployment、StatefulSet、DaemonSet 和 Service，滚动重启、调整副本，删除 Pod，并查看 Pod 日志
@@ -35,7 +36,7 @@ data/app.db
 - 邮件和所有已启用的通知渠道：连续失败达到阈值后，15 秒通知一次，45 秒再通知一次，之后每 1 分钟通知一次，直到服务恢复。关闭的渠道不发送。某一封邮件发送失败会持续重试，直到成功
 - 证书按 30/14/7/3/1/0 天阈值各提醒一次
 - 检测历史、分钟/小时/天统计、1 小时到 30 天可用率
-- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、电脑文件、离线下载、证书、告警、通知、运行日志、分组、用户与角色、系统配置
+- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、远程终端、电脑文件、离线下载、证书、告警、通知、运行日志、分组、用户与角色、系统配置
 - 基于角色的访问控制：内置管理员、运维、只读，也可以自定义角色。一个用户可以有多个角色，菜单和接口都按权限控制
 - 配置导入导出，SQLite 备份
 - 监控列表导出、导入 Excel，便于批量修改和迁移
@@ -61,7 +62,7 @@ internal/modules/
                           metric、alert、dashboard、host、maintenance、script、shared
   notify/                 通知分组：notifier（渠道）、mailer（邮件）
   jobs/                   任务分组：cronjob
-  ops/                    运维分组：shell、service、docker、kube、files、download
+  ops/                    运维分组：shell、service、docker、kube、files、download、remote
   admin/                  系统管理分组：access、settings、backup、logview
 configs/                  application.yaml、application-dev.yaml、application-pro.yaml
 web/                      Vue 3 管理台（src/）+ 构建产物（dist/）与 Go 嵌入
@@ -122,6 +123,7 @@ APP_SHELL_ENABLED / APP_SERVICE_ENABLED / APP_DOCKER_ENABLED
 APP_KUBERNETES_ENABLED / APP_KUBE_CONTEXT / APP_KUBECONFIG
 APP_FILES_ENABLED / APP_FILES_MAX_UPLOAD_MB
 APP_DOWNLOAD_ENABLED / APP_DOWNLOAD_DIR / APP_DOWNLOAD_TORRENT
+APP_REMOTE_ENABLED
 ```
 
 `APP_SMTP_ENCRYPTION` 可以是 `starttls`、`ssl` 或 `none`。收件人有多个时用逗号分隔。界面里保存的邮件配置会覆盖这里的环境变量。完整字段字典见 `docs/deployment.md`。
@@ -210,6 +212,20 @@ docker run --rm -p 8080:8080 \
 
 查看用 `download.read`，添加、暂停、继续和删除用 `download.write`。仍保持内置默认权限的运维和只读角色，启动时会补上离线下载。
 
+## 远程终端
+
+管理台的「远程终端」用来连接其他 SSH 主机。左侧保存会话，可以按名称、主机和用户名搜索。登录方式可以是账号密码，也可以是事先维护好的登录证书。
+
+证书管理可以粘贴已有私钥（支持带口令的 OpenSSH 或 PEM），也可以生成 Ed25519 或 RSA。列表只显示公钥和指纹。私钥加密保存，需要时再导出。把公钥放到目标主机的 `authorized_keys` 后，选择这张证书即可登录。
+
+第一次连接会显示主机密钥指纹，确认后才登录，并记住这台主机。如果以后指纹变了，必须再次确认。密码和私钥不会出现在接口返回里。
+
+连上之后可以在「终端」和「文件夹」之间切换。文件夹与「电脑文件」相同：浏览、上传文件和文件夹、下载、预览图片、PDF、文本和 Office 文档。远程上传大小与电脑文件共用 `files.max_upload_mb`。
+
+默认空闲 15 分钟断开，单次最长 4 小时，同时最多 8 个会话。可以在配置的 `remote` 段调整，或用 `APP_REMOTE_ENABLED=false` 关闭。更换 JWT 密钥后，已经保存的密码和私钥无法解密。
+
+查看会话和证书用 `remote.read`，维护会话和证书用 `remote.write`，连接终端和远程文件夹用 `remote.use`。管理员拥有这些权限。运维默认可以连接和维护，只读默认只能查看。仍保持内置默认权限的运维和只读角色，启动时会补上远程终端。
+
 ## 在线终端
 
 管理台的「在线终端」通过 WebSocket 连接本机 Shell，执行身份与进程相同。Linux 上启动 bash 或 sh；Windows 10 1809 及以上通过 ConPTY 启动 PowerShell，找不到时使用 cmd。页面先申请 30 秒内有效、只能使用一次的连接凭证，再升级连接，长期登录令牌不会出现在地址栏里。
@@ -281,9 +297,9 @@ history:
 
 管理台的「用户与角色」用来分配谁能看、谁能改。首次启动会创建三个内置角色，并把原来的管理员账号放进「管理员」：
 
-- 管理员：全部权限，包含系统配置、在线终端、电脑文件、离线下载和账号管理
-- 运维：管理监控、分组、通知、脚本、定时任务、系统服务、Docker、Kubernetes、电脑文件和离线下载，可以查看系统配置。不能修改配置、打开在线终端或管理账号
-- 只读：查看监控、主机、告警、通知、运行日志、Docker、Kubernetes、电脑文件和离线下载
+- 管理员：全部权限，包含系统配置、在线终端、远程终端、电脑文件、离线下载和账号管理
+- 运维：管理监控、分组、通知、脚本、定时任务、系统服务、Docker、Kubernetes、电脑文件、离线下载和远程终端，可以查看系统配置。不能修改配置、打开在线终端或管理账号
+- 只读：查看监控、主机、告警、通知、运行日志、Docker、Kubernetes、电脑文件、离线下载和远程终端
 
 内置角色不能删除，管理员角色始终拥有全部权限。运维和只读的权限可以调整。也可以新建角色，勾选需要的权限。一个用户可以同时拥有多个角色，能做的事是这些角色的并集。
 
@@ -293,7 +309,7 @@ history:
 
 没有对应权限时，菜单里不显示入口，直接调用接口返回 `{"code":403,...}`。
 
-管理员角色会在启动时同步全部权限。已经存在的运维、只读角色如果仍是某一次内置默认权限（加入容器管理之前、加入电脑文件之前，或加入离线下载之前），启动时会更新为当前默认权限；权限已经被改过的角色保持原样，需要在「用户与角色」里另行勾选。
+管理员角色会在启动时同步全部权限。已经存在的运维、只读角色如果仍是某一次内置默认权限（加入容器管理之前、加入电脑文件之前、加入离线下载之前，或加入远程终端之前），启动时会更新为当前默认权限；权限已经被改过的角色保持原样，需要在「用户与角色」里另行勾选。
 
 ## 数据库支持
 

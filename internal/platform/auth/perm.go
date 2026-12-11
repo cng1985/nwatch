@@ -23,6 +23,9 @@ const (
 	PermFilesWrite    = "files.write"
 	PermDownloadRead  = "download.read"
 	PermDownloadWrite = "download.write"
+	PermRemoteRead    = "remote.read"
+	PermRemoteWrite   = "remote.write"
+	PermRemoteUse     = "remote.use"
 
 	PermDockerRead  = "docker.read"
 	PermDockerWrite = "docker.write"
@@ -87,6 +90,9 @@ var catalog = []permDef{
 	{PermFilesWrite, "管理电脑文件", "host", "主机"},
 	{PermDownloadRead, "查看离线下载", "host", "主机"},
 	{PermDownloadWrite, "管理离线下载", "host", "主机"},
+	{PermRemoteRead, "查看远程终端", "host", "主机"},
+	{PermRemoteWrite, "管理远程终端", "host", "主机"},
+	{PermRemoteUse, "连接远程终端", "host", "主机"},
 
 	{PermDockerRead, "查看 Docker", "cluster", "容器"},
 	{PermDockerWrite, "管理 Docker", "cluster", "容器"},
@@ -160,6 +166,9 @@ func Normalize(keys []string) ([]string, error) {
 				want[read] = struct{}{}
 			}
 		}
+		if key == PermRemoteUse {
+			want[PermRemoteRead] = struct{}{}
+		}
 	}
 	if len(want) == 0 {
 		return nil, ErrNoPerm
@@ -174,6 +183,11 @@ func Normalize(keys []string) ([]string, error) {
 }
 
 func operatorPerms() []string {
+	return append(operatorPermsBeforeRemote(), PermRemoteRead, PermRemoteWrite, PermRemoteUse)
+}
+
+// operatorPermsBeforeRemote 是加入远程终端之前的运维默认权限。
+func operatorPermsBeforeRemote() []string {
 	return append(operatorPermsBeforeDownload(), PermDownloadRead, PermDownloadWrite)
 }
 
@@ -241,15 +255,20 @@ func legacyViewerPerms() []string {
 func legacyPermSets(key string) [][]string {
 	switch key {
 	case RoleOperator:
-		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles(), operatorPermsBeforeDownload()}
+		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles(), operatorPermsBeforeDownload(), operatorPermsBeforeRemote()}
 	case RoleViewer:
-		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles(), viewerPermsBeforeDownload()}
+		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles(), viewerPermsBeforeDownload(), viewerPermsBeforeRemote()}
 	default:
 		return nil
 	}
 }
 
 func viewerPerms() []string {
+	return append(viewerPermsBeforeRemote(), PermRemoteRead)
+}
+
+// viewerPermsBeforeRemote 是加入远程终端之前的只读默认权限。
+func viewerPermsBeforeRemote() []string {
 	return append(viewerPermsBeforeDownload(), PermDownloadRead)
 }
 

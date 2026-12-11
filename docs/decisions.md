@@ -65,7 +65,14 @@
 
 ## D10：电脑文件夹上传单独限额
 
-- **决策**：`POST /api/files/upload` 的请求体上限是 `files.max_upload_mb`（默认 256，最大 4096），其它接口仍是 16MB。
+- **决策**：`POST /api/files/upload` 和 `POST /api/remote/sessions/:id/files/upload` 的请求体上限是 `files.max_upload_mb`（默认 256，最大 4096），其它接口仍是 16MB。
 - **原因**：文件夹上传需要一次送出多个文件；继续用全局 16MB 会让常见文档传不上去。限额按路由拆开，避免把所有 JSON 接口都放宽。
-- **影响**：上传大小可在配置或 `APP_FILES_MAX_UPLOAD_MB` 调整。超过上限时返回应用码 413。
+- **影响**：上传大小可在配置或 `APP_FILES_MAX_UPLOAD_MB` 调整。超过上限时返回应用码 413。远程文件夹上传使用同一限额。
 - **验证**：`tests/files_test.go` 覆盖上传、越界路径和下载；`internal/modules/ops/files` 覆盖单文件大小上限。
+
+## D11：远程终端凭据加密保存
+
+- **决策**：远程会话的密码和登录证书的私钥用 AES-GCM 加密后入库，密钥来自 JWT 登录密钥。列表和详情不返回密码或私钥。导出私钥需要 `remote.write`，并只记操作不记内容。连接远程主机时，未知或变化的主机密钥必须由用户确认后才保存。
+- **原因**：这些凭据可以登录其他机器，不能明文落在数据库或接口里，也不能在第一次连接时跳过主机身份确认。
+- **影响**：更换 `APP_JWT_SECRET` 或删除 `jwt.secret` 后，已经保存的密码和私钥无法解密。关闭功能用 `remote.enabled: false` 或 `APP_REMOTE_ENABLED=false`。
+- **验证**：`tests/remote_test.go` 覆盖密码登录、证书登录、主机密钥确认与变更、私钥不出现在列表中，以及远程上传、预览和下载。
