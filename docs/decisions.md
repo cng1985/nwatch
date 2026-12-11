@@ -33,7 +33,7 @@
 
 - **决策**：HTTP 引擎全局请求体上限为 16MB（规范普通 JSON 默认 2MB）。
 - **原因**：监控表格导入（xlsx）单文件上限 8MB，且为 multipart 上传；导入端点另有逐文件 8MB 校验。
-- **影响**：普通 JSON 实际上限较规范宽松；后续可按路由拆分限额收紧。
+- **影响**：普通 JSON 实际上限较规范宽松。电脑文件夹上传不使用这一上限，见 D10。
 
 ## D6：迁移方式为受控 AutoMigrate
 
@@ -62,3 +62,10 @@
 - **验证**：`go test ./...` 在 SQLite、MySQL 8.0.46、PostgreSQL 16.16 上全部通过（用 NWATCH_TEST_DB_DRIVER / NWATCH_TEST_DB_DSN 切换，见 README「测试」），覆盖迁移、唯一约束、指标冲突更新、执行记录删除与存档；并用编译出的二进制分别连接 MySQL 和 PostgreSQL 走过登录、定时任务执行、脚本执行和存档。
 - **已知差异**：内置备份只适用于 SQLite；PostgreSQL 的 LIKE 区分大小写；没有做多实例并发启动和高并发写入的专项验证。
 - **后续**：sqlserver 按规范 22 节补验证后更新支持矩阵。
+
+## D10：电脑文件夹上传单独限额
+
+- **决策**：`POST /api/files/upload` 的请求体上限是 `files.max_upload_mb`（默认 256，最大 4096），其它接口仍是 16MB。
+- **原因**：文件夹上传需要一次送出多个文件；继续用全局 16MB 会让常见文档传不上去。限额按路由拆开，避免把所有 JSON 接口都放宽。
+- **影响**：上传大小可在配置或 `APP_FILES_MAX_UPLOAD_MB` 调整。超过上限时返回应用码 413。
+- **验证**：`tests/files_test.go` 覆盖上传、越界路径和下载；`internal/modules/ops/files` 覆盖单文件大小上限。

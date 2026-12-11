@@ -113,6 +113,7 @@ const demoCatalog = [
     { key: 'host.read', label: '查看主机资源' }, { key: 'service.read', label: '查看系统服务' }, { key: 'service.write', label: '操作系统服务' },
     { key: 'script.read', label: '查看脚本记录' }, { key: 'script.write', label: '执行脚本' },
     { key: 'cron.read', label: '查看定时任务' }, { key: 'cron.write', label: '管理定时任务' }, { key: 'shell.use', label: '使用在线终端' },
+    { key: 'files.read', label: '查看电脑文件' }, { key: 'files.write', label: '管理电脑文件' },
   ] },
   { key: 'cluster', label: '容器', items: [
     { key: 'docker.read', label: '查看 Docker' }, { key: 'docker.write', label: '管理 Docker' },
@@ -129,8 +130,8 @@ const demoCatalog = [
 const allPerms = demoCatalog.flatMap((group) => group.items.map((item) => item.key))
 const demoRoles = [
   { id: 1, key: 'admin', name: '管理员', builtin: true, description: '管理系统配置、用户、角色，以及全部监控和主机操作。', permissions: allPerms, userCount: 1 },
-  { id: 2, key: 'operator', name: '运维', builtin: true, description: '管理监控、通知、脚本、定时任务和系统服务。', permissions: allPerms.filter((key) => !['shell.use', 'settings.write', 'access.read', 'access.write'].includes(key)), userCount: 0 },
-  { id: 3, key: 'viewer', name: '只读', builtin: true, description: '查看监控、主机、告警和运行日志。', permissions: allPerms.filter((key) => key.endsWith('.read') && !key.startsWith('settings') && !key.startsWith('access')), userCount: 0 },
+  { id: 2, key: 'operator', name: '运维', builtin: true, description: '管理监控、通知、脚本、定时任务、系统服务、容器和电脑文件。', permissions: allPerms.filter((key) => !['shell.use', 'settings.write', 'access.read', 'access.write'].includes(key)), userCount: 0 },
+  { id: 3, key: 'viewer', name: '只读', builtin: true, description: '查看监控、主机、告警、运行日志、容器和电脑文件。', permissions: allPerms.filter((key) => key.endsWith('.read') && !key.startsWith('settings') && !key.startsWith('access')), userCount: 0 },
 ]
 const demoUsers = [
   { id: 1, username: 'admin', displayName: '管理员', enabled: true, roles: [{ id: 1, name: '管理员' }] },

@@ -85,9 +85,18 @@ func toString(v any) string {
 
 // MaxBody 限制请求体大小，覆盖真实读取过程，不只是 Content-Length。
 func MaxBody(limit int64) gin.HandlerFunc {
+	return MaxBodyFunc(func(*gin.Context) int64 { return limit })
+}
+
+// MaxBodyFunc 按请求决定上限。返回值小于等于 0 时不限制。
+func MaxBodyFunc(limit func(*gin.Context) int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if limit > 0 && c.Request.Body != nil {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+		if limit == nil || c.Request == nil || c.Request.Body == nil {
+			c.Next()
+			return
+		}
+		if n := limit(c); n > 0 {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, n)
 		}
 		c.Next()
 	}

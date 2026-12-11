@@ -200,12 +200,17 @@ var envBindings = []envBinding{
 	{"APP_KUBERNETES_ENABLED", "NMONITOR_KUBERNETES_ENABLED", func(c *Config, v string) { c.Kubernetes.Enabled = truthy(v) }},
 	{"APP_KUBE_CONTEXT", "NMONITOR_KUBE_CONTEXT", func(c *Config, v string) { c.Kubernetes.Context = v }},
 	{"APP_KUBECONFIG", "NMONITOR_KUBECONFIG", func(c *Config, v string) { c.Kubernetes.Kubeconfig = v }},
+	{"APP_FILES_ENABLED", "", func(c *Config, v string) { c.Files.Enabled = truthy(v) }},
+	{"APP_FILES_MAX_UPLOAD_MB", "", func(c *Config, v string) { setInt(v, &c.Files.MaxUploadMB) }},
 }
 
 func (c *Config) applyEnv() {
 	for _, binding := range envBindings {
 		if v, ok := os.LookupEnv(binding.env); ok && v != "" {
 			binding.apply(c, v)
+			continue
+		}
+		if binding.alias == "" {
 			continue
 		}
 		if v, ok := os.LookupEnv(binding.alias); ok && v != "" {
