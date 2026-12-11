@@ -24,10 +24,12 @@ export async function api(path, options = {}) {
   if (current) headers.set('Authorization', 'Bearer ' + current)
   let body = options.body
   const form = typeof FormData !== 'undefined' && body instanceof FormData
-  if (!form && body !== undefined && typeof body !== 'string') {
+  const raw = typeof Blob !== 'undefined' && (body instanceof Blob || body instanceof ArrayBuffer)
+  if (!form && !raw && body !== undefined && typeof body !== 'string') {
     headers.set('Content-Type', 'application/json')
     body = JSON.stringify(body)
   }
+  if (raw && !headers.has('Content-Type')) headers.set('Content-Type', 'application/octet-stream')
   const res = await fetch(path, { method: options.method || 'GET', headers, body })
   const text = await res.text()
   let payload = {}

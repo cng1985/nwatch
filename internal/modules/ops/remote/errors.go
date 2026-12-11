@@ -17,6 +17,7 @@ var (
 	ErrExists      = errors.New("已存在同名文件或文件夹")
 	ErrIsDir       = errors.New("这是文件夹")
 	ErrTooLarge    = errors.New("上传内容超过大小限制")
+	ErrOffset      = errors.New("上传位置不一致")
 )
 
 func needConfirm(err error) bool {

@@ -166,7 +166,7 @@ func (s *Service) List(path string, showHidden bool) (ListResult, error) {
 	items := make([]Entry, 0, len(dirEntries))
 	for _, item := range dirEntries {
 		entry := entryFrom(full, item)
-		if entry.Hidden && !showHidden {
+		if IsPartName(entry.Name) || (entry.Hidden && !showHidden) {
 			continue
 		}
 		items = append(items, entry)
