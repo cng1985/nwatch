@@ -13,32 +13,6 @@ import (
 const hostFileVersion = 1
 const maxHostFile = 500
 
-// HostFile 是主机列表的导入导出文件。
-type HostFile struct {
-	Version int            `json:"version"`
-	Hosts   []HostExchange `json:"hosts"`
-}
-
-// HostExchange 是一台主机。密码只出现在导出文件里，列表接口不返回。
-type HostExchange struct {
-	Name        string `json:"name"`
-	Host        string `json:"host"`
-	Port        int    `json:"port"`
-	Username    string `json:"username"`
-	AuthMode    string `json:"authMode"`
-	Password    string `json:"password,omitempty"`
-	KeyName     string `json:"keyName,omitempty"`
-	HostKey     string `json:"hostKey,omitempty"`
-	HostKeyType string `json:"hostKeyType,omitempty"`
-}
-
-// HostImportResult 是一次导入新建和更新的数量。
-type HostImportResult struct {
-	Created int      `json:"created"`
-	Updated int      `json:"updated"`
-	Notes   []string `json:"notes,omitempty"`
-}
-
 // ExportHosts 导出全部主机。文件包含密码，便于在另一台管理台导入后继续登录。
 func (r *Resource) ExportHosts(context.Context) ([]byte, error) {
 	rows, err := r.hub.repo.ListHosts("")
@@ -85,36 +59,36 @@ func (r *Resource) ExportHosts(context.Context) ([]byte, error) {
 }
 
 // ImportHosts 按名称新建或更新主机，不会删除文件里没有的主机。
-func (r *Resource) ImportHosts(_ context.Context, owner string, file *HostFile) (response.Response[HostImportResult], error) {
+func (r *Resource) ImportHosts(_ context.Context, owner string, file *HostFile) (response.Response[HostImportResponse], error) {
 	if file == nil || file.Version != hostFileVersion || file.Hosts == nil {
-		return response.Response[HostImportResult]{}, errors.BadRequest("导入文件不是主机列表")
+		return response.Response[HostImportResponse]{}, errors.BadRequest("导入文件不是主机列表")
 	}
 	if len(file.Hosts) == 0 {
-		return response.Response[HostImportResult]{}, errors.BadRequest("文件里没有主机")
+		return response.Response[HostImportResponse]{}, errors.BadRequest("文件里没有主机")
 	}
 	if len(file.Hosts) > maxHostFile {
-		return response.Response[HostImportResult]{}, errors.BadRequest("一次最多导入 500 台主机")
+		return response.Response[HostImportResponse]{}, errors.BadRequest("一次最多导入 500 台主机")
 	}
 	seen := map[string]struct{}{}
 	for _, item := range file.Hosts {
 		name := strings.TrimSpace(item.Name)
 		if name == "" {
-			return response.Response[HostImportResult]{}, errors.BadRequest("请填写 1 到 80 个字的名称")
+			return response.Response[HostImportResponse]{}, errors.BadRequest("请填写 1 到 80 个字的名称")
 		}
 		if _, ok := seen[name]; ok {
-			return response.Response[HostImportResult]{}, errors.BadRequest("文件里有重复的主机名称「" + name + "」")
+			return response.Response[HostImportResponse]{}, errors.BadRequest("文件里有重复的主机名称「" + name + "」")
 		}
 		seen[name] = struct{}{}
 	}
 	keys, err := r.hub.repo.ListKeys("")
 	if err != nil {
-		return response.Response[HostImportResult]{}, errors.Unavailable("读取登录证书失败")
+		return response.Response[HostImportResponse]{}, errors.Unavailable("读取登录证书失败")
 	}
 	keyIDs := map[string]uint{}
 	for _, key := range keys {
 		keyIDs[key.Name] = key.ID
 	}
-	var result HostImportResult
+	var result HostImportResponse
 	err = r.hub.repo.Transaction(func(tx *Repository) error {
 		for _, item := range file.Hosts {
 			created, note, err := r.applyImported(tx, owner, item, keyIDs)
@@ -134,9 +108,9 @@ func (r *Resource) ImportHosts(_ context.Context, owner string, file *HostFile) 
 	})
 	if err != nil {
 		if _, ok := err.(*errors.Error); ok {
-			return response.Response[HostImportResult]{}, err
+			return response.Response[HostImportResponse]{}, err
 		}
-		return response.Response[HostImportResult]{}, errors.Unavailable("导入主机列表失败")
+		return response.Response[HostImportResponse]{}, errors.Unavailable("导入主机列表失败")
 	}
 	return response.OK(result), nil
 }

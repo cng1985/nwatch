@@ -127,7 +127,7 @@ func (ctl *Controller) importHosts(c *gin.Context) {
 }
 
 func (ctl *Controller) createHost(c *gin.Context) {
-	var input HostInput
+	var input HostRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -145,7 +145,7 @@ func (ctl *Controller) updateHost(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input HostInput
+	var input HostRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -181,7 +181,7 @@ func (ctl *Controller) keys(c *gin.Context) {
 }
 
 func (ctl *Controller) createKey(c *gin.Context) {
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -195,7 +195,7 @@ func (ctl *Controller) createKey(c *gin.Context) {
 }
 
 func (ctl *Controller) generateKey(c *gin.Context) {
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -226,7 +226,7 @@ func (ctl *Controller) renameKey(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input KeyInput
+	var input KeyRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return
@@ -253,7 +253,7 @@ func (ctl *Controller) deleteKey(c *gin.Context) {
 }
 
 func (ctl *Controller) connect(c *gin.Context) {
-	var input ConnectInput
+	var input ConnectRequest
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.HandleError(c, errors.BadRequest("请求格式不正确"))
 		return

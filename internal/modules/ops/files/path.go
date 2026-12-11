@@ -42,15 +42,15 @@ type Options struct {
 	DataDir   string
 }
 
-// Service 访问本机文件系统。路径都会清理并解析符号链接，配置了根目录时不能越界。
-type Service struct {
+// Manager 访问本机文件系统。路径都会清理并解析符号链接，配置了根目录时不能越界。
+type Manager struct {
 	enabled   bool
 	maxUpload int64
 	roots     []string
 	dataDir   string
 }
 
-func New(opts Options) *Service {
+func New(opts Options) *Manager {
 	maxUpload := opts.MaxUpload
 	if maxUpload <= 0 {
 		maxUpload = 2 << 30
@@ -77,10 +77,10 @@ func New(opts Options) *Service {
 	if data != "" {
 		data = filepath.Clean(data)
 	}
-	return &Service{enabled: opts.Enabled, maxUpload: maxUpload, roots: roots, dataDir: data}
+	return &Manager{enabled: opts.Enabled, maxUpload: maxUpload, roots: roots, dataDir: data}
 }
 
-func (s *Service) resolve(input string) (string, error) {
+func (s *Manager) resolve(input string) (string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" || len(input) > maxPathLen || strings.ContainsRune(input, 0) {
 		return "", ErrBadPath
@@ -115,7 +115,7 @@ func (s *Service) resolve(input string) (string, error) {
 	return full, nil
 }
 
-func (s *Service) allowed(full string) bool {
+func (s *Manager) allowed(full string) bool {
 	if len(s.roots) == 0 {
 		return true
 	}
@@ -127,7 +127,7 @@ func (s *Service) allowed(full string) bool {
 	return false
 }
 
-func (s *Service) protected(full string) bool {
+func (s *Manager) protected(full string) bool {
 	if isDriveRoot(full) {
 		return true
 	}
@@ -211,7 +211,7 @@ func rootLabel(path string, roots []string) string {
 	return base
 }
 
-func (s *Service) parent(path string) string {
+func (s *Manager) parent(path string) string {
 	if strings.TrimSpace(path) == "" || isDriveRoot(path) {
 		return ""
 	}
@@ -223,7 +223,7 @@ func (s *Service) parent(path string) string {
 	return filepath.Dir(filepath.Clean(path))
 }
 
-func (s *Service) crumbs(path string) []Crumb {
+func (s *Manager) crumbs(path string) []Crumb {
 	out := []Crumb{{Name: "此电脑", Path: ""}}
 	if strings.TrimSpace(path) == "" {
 		return out

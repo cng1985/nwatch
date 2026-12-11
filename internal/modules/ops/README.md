@@ -8,6 +8,11 @@
 | service | systemd 服务列表/启停/日志（systemctl、journalctl） | 无持久化 |
 | docker | 容器/镜像列表、启停、日志（docker 客户端） | 无持久化 |
 | kube | Kubernetes 资源查看、重启、伸缩、删 Pod、日志（kubectl） | 无持久化 |
+| files | 本机文件夹浏览、上传、下载和预览。文件系统能力在 Manager，业务编排在 Resource | 无数据库；上传临时文件在数据目录 |
+| download | 离线下载：HTTP、FTP 和种子 | download_tasks |
+| remote | 远程终端。三个业务能力：保存的主机、登录证书、已打开的 SSH 会话（终端、远程文件夹和资源查看共用同一条连接） | remote_hosts、remote_keys |
+
+remote 的持久化在 `repository.go`，请求和响应在 `domain.go`，实体到响应的转换在 `convert.go`。主机导入在 Repository 事务里一次性提交。files 不另设 Service 层，本机文件访问由 Manager 完成。
 
 ## 允许依赖
 

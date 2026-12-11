@@ -5,73 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 )
 
-// Crumb 是地址栏上的一层。
-type Crumb struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-// Entry 是列表中的一项。
-type Entry struct {
-	Name    string    `json:"name"`
-	Path    string    `json:"path"`
-	Dir     bool      `json:"dir"`
-	Size    int64     `json:"size"`
-	ModTime time.Time `json:"modTime"`
-	Ext     string    `json:"ext"`
-	Hidden  bool      `json:"hidden"`
-	Symlink bool      `json:"symlink"`
-	Kind    string    `json:"kind"`
-}
-
-// Place 是左侧的快捷位置或磁盘。
-type Place struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
-	Kind string `json:"kind"`
-}
-
-// PlacesResult 是文件夹首页需要的位置。
-type PlacesResult struct {
-	Enabled   bool    `json:"enabled"`
-	Separator string  `json:"separator"`
-	Home      string  `json:"home"`
-	MaxUpload int64   `json:"maxUpload"`
-	Places    []Place `json:"places"`
-	Drives    []Place `json:"drives"`
-	Reason    string  `json:"reason,omitempty"`
-}
-
-// ListResult 是一个目录的内容。
-type ListResult struct {
-	Enabled   bool    `json:"enabled"`
-	Path      string  `json:"path"`
-	Parent    string  `json:"parent"`
-	Name      string  `json:"name"`
-	Computer  bool    `json:"computer"`
-	Truncated bool    `json:"truncated"`
-	Crumbs    []Crumb `json:"crumbs"`
-	Items     []Entry `json:"items"`
-}
-
-// DeleteFailure 是批量删除里失败的一项。
-type DeleteFailure struct {
-	Path  string `json:"path"`
-	Error string `json:"error"`
-}
-
-// DeleteResult 是批量删除的结果。
-type DeleteResult struct {
-	Deleted int             `json:"deleted"`
-	Failed  []DeleteFailure `json:"failed"`
-}
-
 // Places 返回快捷访问和磁盘。功能关闭时不报错，由页面展示原因。
-func (s *Service) Places() PlacesResult {
+func (s *Manager) Places() PlacesResult {
 	if !s.enabled {
 		return PlacesResult{Enabled: false, Places: []Place{}, Drives: []Place{}, Reason: ErrDisabled.Error()}
 	}
@@ -125,7 +62,7 @@ func (s *Service) Places() PlacesResult {
 }
 
 // List 列出目录。path 为空时表示「此电脑」。
-func (s *Service) List(path string, showHidden bool) (ListResult, error) {
+func (s *Manager) List(path string, showHidden bool) (ListResult, error) {
 	if !s.enabled {
 		return ListResult{}, ErrDisabled
 	}
@@ -197,7 +134,7 @@ func (s *Service) List(path string, showHidden bool) (ListResult, error) {
 }
 
 // Mkdir 在目录下新建文件夹。
-func (s *Service) Mkdir(parent, name string) (Entry, error) {
+func (s *Manager) Mkdir(parent, name string) (Entry, error) {
 	if !s.enabled {
 		return Entry{}, ErrDisabled
 	}
@@ -235,7 +172,7 @@ func (s *Service) Mkdir(parent, name string) (Entry, error) {
 }
 
 // Rename 只修改同一目录下的名称。
-func (s *Service) Rename(path, name string) (Entry, error) {
+func (s *Manager) Rename(path, name string) (Entry, error) {
 	if !s.enabled {
 		return Entry{}, ErrDisabled
 	}
@@ -272,7 +209,7 @@ func (s *Service) Rename(path, name string) (Entry, error) {
 }
 
 // Delete 删除文件或文件夹。磁盘根和配置的根目录不能删。
-func (s *Service) Delete(paths []string) (DeleteResult, error) {
+func (s *Manager) Delete(paths []string) (DeleteResult, error) {
 	if !s.enabled {
 		return DeleteResult{}, ErrDisabled
 	}
@@ -290,7 +227,7 @@ func (s *Service) Delete(paths []string) (DeleteResult, error) {
 	return result, nil
 }
 
-func (s *Service) removeOne(path string) error {
+func (s *Manager) removeOne(path string) error {
 	full, err := s.resolve(path)
 	if err != nil {
 		return err
@@ -307,7 +244,7 @@ func (s *Service) removeOne(path string) error {
 	return nil
 }
 
-func (s *Service) computerEntries() []Entry {
+func (s *Manager) computerEntries() []Entry {
 	if len(s.roots) > 0 {
 		items := make([]Entry, 0, len(s.roots))
 		for _, root := range s.roots {

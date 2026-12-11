@@ -32,7 +32,7 @@ var (
 )
 
 // OpenResume 按目标路径和文件大小查找未完成的上传。大小一致时从已写入的字节继续。
-func (s *Service) OpenResume(dir, name string, size int64) (Resume, error) {
+func (s *Manager) OpenResume(dir, name string, size int64) (Resume, error) {
 	dest, unlock, err := s.lockPart(dir, name, size)
 	if err != nil {
 		return Resume{}, err
@@ -42,7 +42,7 @@ func (s *Service) OpenResume(dir, name string, size int64) (Resume, error) {
 }
 
 // WriteResume 把一段写到指定偏移。偏移必须等于已保存的长度，写完后改成正式文件。
-func (s *Service) WriteResume(dir, name string, offset int64, body io.Reader) (Resume, error) {
+func (s *Manager) WriteResume(dir, name string, offset int64, body io.Reader) (Resume, error) {
 	if offset < 0 {
 		return Resume{}, ErrOffset
 	}
@@ -101,7 +101,7 @@ func (s *Service) WriteResume(dir, name string, offset int64, body io.Reader) (R
 	return Resume{Offset: next, Size: meta.Size, Chunk: UploadChunk, Done: true}, nil
 }
 
-func (s *Service) lockPart(dir, name string, size int64) (string, func(), error) {
+func (s *Manager) lockPart(dir, name string, size int64) (string, func(), error) {
 	if !s.enabled {
 		return "", nil, ErrDisabled
 	}
