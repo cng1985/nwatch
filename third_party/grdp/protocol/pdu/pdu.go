@@ -3,6 +3,7 @@ package pdu
 import (
 	"bytes"
 	"encoding/hex"
+	"io"
 
 	"github.com/tomatome/grdp/core"
 	"github.com/tomatome/grdp/emission"
@@ -199,12 +200,14 @@ func (c *Client) sendConfirmActivePDU() {
 	bitmapCapa.DesktopHeight = c.clientCoreData.DesktopHeight
 	bitmapCapa.DesktopResizeFlag = 0x0001
 
+	// 不协商绘图指令。服务端因此只发送位图，画面坐标和鼠标用的是同一套像素，
+	// 不会出现窗口被搬移后画面还留在原地、点击对不上的情况。
 	orderCapa := c.clientCapabilities[CAPSTYPE_ORDER].(*OrderCapability)
-	orderCapa.OrderFlags = NEGOTIATEORDERSUPPORT | ZEROBOUNDSDELTASSUPPORT | COLORINDEXSUPPORT | ORDERFLAGS_EXTRA_FLAGS
-	orderCapa.OrderSupportExFlags |= ORDERFLAGS_EX_ALTSEC_FRAME_MARKER_SUPPORT
-	orderCapa.OrderSupport[TS_NEG_DSTBLT_INDEX] = 1
-	orderCapa.OrderSupport[TS_NEG_PATBLT_INDEX] = 1
-	orderCapa.OrderSupport[TS_NEG_SCRBLT_INDEX] = 1
+	orderCapa.OrderFlags = 0
+	orderCapa.OrderSupportExFlags = 0
+	orderCapa.OrderSupport[TS_NEG_DSTBLT_INDEX] = 0
+	orderCapa.OrderSupport[TS_NEG_PATBLT_INDEX] = 0
+	orderCapa.OrderSupport[TS_NEG_SCRBLT_INDEX] = 0
 	//orderCapa.OrderSupport[TS_NEG_LINETO_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEMBLT_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEM3BLT_INDEX] = 1
@@ -217,7 +220,7 @@ func (c *Client) sendConfirmActivePDU() {
 	orderCapa.OrderSupport[TS_NEG_POLYGON_CB_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_SC_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_CB_INDEX] = 1*/
-	orderCapa.OrderSupport[TS_NEG_FAST_GLYPH_INDEX] = 1
+	orderCapa.OrderSupport[TS_NEG_FAST_GLYPH_INDEX] = 0
 
 	inputCapa := c.clientCapabilities[CAPSTYPE_INPUT].(*InputCapability)
 	inputCapa.Flags = INPUT_FLAG_SCANCODES | INPUT_FLAG_MOUSEX | INPUT_FLAG_UNICODE
@@ -226,6 +229,11 @@ func (c *Client) sendConfirmActivePDU() {
 	inputCapa.KeyboardSubType = c.clientCoreData.KeyboardSubType
 	inputCapa.KeyboardFunctionKey = c.clientCoreData.KeyboardFnKeys
 	inputCapa.ImeFileName = c.clientCoreData.ImeFileName
+
+	// 不声明表面指令。这类更新没有像素，页面画不出来，点下去会对不上画面。
+	if surf, ok := c.clientCapabilities[CAPSETTYPE_SURFACE_COMMANDS].(*SurfaceCommandsCapability); ok {
+		surf.CmdFlags = 0
+	}
 
 	glyphCapa := c.clientCapabilities[CAPSTYPE_GLYPHCACHE].(*GlyphCapability)
 	/*glyphCapa.GlyphCache[0] = cacheEntry{254, 4}
@@ -384,6 +392,23 @@ func (c *Client) recvPDU(s []byte) {
 	}
 }
 
+// readFastPathLength 读取快速路径更新的长度。最高位为 0 时只有一个字节；
+// 为 1 时长度是 15 位，高 7 位在第一字节，低 8 位在下一字节。
+func readFastPathLength(r io.Reader) (int, error) {
+	b, err := core.ReadUInt8(r)
+	if err != nil {
+		return 0, err
+	}
+	if b&0x80 == 0 {
+		return int(b), nil
+	}
+	b2, err := core.ReadUInt8(r)
+	if err != nil {
+		return 0, err
+	}
+	return int(b&0x7F)<<8 | int(b2), nil
+}
+
 func (c *Client) RecvFastPath(secFlag byte, s []byte) {
 	glog.Trace("PDU RecvFastPath", hex.EncodeToString(s))
 	r := bytes.NewReader(s)
@@ -394,15 +419,16 @@ func (c *Client) RecvFastPath(secFlag byte, s []byte) {
 		}
 		updateCode := updateHeader & 0x0f
 		fragmentation := updateHeader & 0x30
-		compression := updateHeader & 0xC0
-
+		// 压缩标志在 updateHeader 的高两位，取值 2 表示后面还有 compressionFlags。
 		var compressionFlags uint8 = 0
-		if compression == FASTPATH_OUTPUT_COMPRESSION_USED {
+		if (updateHeader&0xC0)>>6 == FASTPATH_OUTPUT_COMPRESSION_USED {
 			compressionFlags, err = core.ReadUInt8(r)
+			if err != nil {
+				return
+			}
 		}
 
-		size, err := core.ReadUint16LE(r)
-
+		size, err := readFastPathLength(r)
 		if err != nil {
 			return
 		}
@@ -410,25 +436,32 @@ func (c *Client) RecvFastPath(secFlag byte, s []byte) {
 			"compressionFlags:", compressionFlags,
 			"fragmentation:", fragmentation,
 			"size:", size, "len:", r.Len())
+		if size < 0 || size > r.Len() {
+			return
+		}
+		payload, err := core.ReadBytes(size, r)
+		if err != nil {
+			return
+		}
 		if compressionFlags&RDP_MPPC_COMPRESSED != 0 {
 			glog.Info("RDP_MPPC_COMPRESSED")
+			continue
 		}
 		if fragmentation != FASTPATH_FRAGMENT_SINGLE {
 			if fragmentation == FASTPATH_FRAGMENT_FIRST {
 				c.buff.Reset()
 			}
-			b, _ := core.ReadBytes(r.Len(), r)
-			c.buff.Write(b)
+			c.buff.Write(payload)
 			if fragmentation != FASTPATH_FRAGMENT_LAST {
-				return
+				continue
 			}
-			r = bytes.NewReader(c.buff.Bytes())
+			payload = append([]byte(nil), c.buff.Bytes()...)
 		}
 
-		p, err := readFastPathUpdatePDU(r, updateCode)
+		p, err := readFastPathUpdatePDU(bytes.NewReader(payload), updateCode)
 		if err != nil || p == nil || p.Data == nil {
 			glog.Debug("readFastPathUpdatePDU:", err)
-			return
+			continue
 		}
 
 		if updateCode == FASTPATH_UPDATETYPE_BITMAP {
