@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-func TestRGBAFromBottomUpBGRA(t *testing.T) {
-	// 2x2，内存里先放底行。左下红、右下绿、左上蓝、右上白。
+func TestRGBAFromBottomUpRGB(t *testing.T) {
+	// 2x2，内存里先放底行。左下红、右下绿、左上蓝、右上白。字节顺序是 RGB。
 	src := []byte{
-		0, 0, 255, 255, 0, 255, 0, 255,
-		255, 0, 0, 255, 255, 255, 255, 255,
+		255, 0, 0, 255, 0, 255, 0, 255,
+		0, 0, 255, 255, 255, 255, 255, 255,
 	}
 	got := rgbaFromRDP(src, 2, 2, 4)
 	want := []byte{
@@ -22,8 +22,16 @@ func TestRGBAFromBottomUpBGRA(t *testing.T) {
 	}
 }
 
+func TestLightBlueChromeIsNotSwappedToPink(t *testing.T) {
+	// 把红蓝对调时，浅蓝色 (180,186,222) 会变成粉红色 (222,186,180)。
+	got := rgbaFromRDP([]byte{180, 186, 222, 255}, 1, 1, 4)
+	if got[0] != 180 || got[1] != 186 || got[2] != 222 || got[3] != 255 {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestRGBATreatsZeroAlphaAsOpaque(t *testing.T) {
-	got := rgbaFromRDP([]byte{0, 0, 255, 0}, 1, 1, 4)
+	got := rgbaFromRDP([]byte{255, 0, 0, 0}, 1, 1, 4)
 	want := []byte{255, 0, 0, 255}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("got %v", got)
@@ -38,10 +46,10 @@ func TestRGBA16BitRed(t *testing.T) {
 }
 
 func TestPadded24BitRow(t *testing.T) {
-	// 宽 1 的 24 位行会补到 4 字节。底行是蓝，顶行是红。
+	// 宽 1 的 24 位行会补到 4 字节。底行是蓝，顶行是红，字节顺序是 RGB。
 	src := []byte{
-		255, 0, 0, 0,
 		0, 0, 255, 0,
+		255, 0, 0, 0,
 	}
 	got := rgbaFromRDP(src, 1, 2, 3)
 	if !bytes.Equal(got[:4], []byte{255, 0, 0, 255}) || !bytes.Equal(got[4:], []byte{0, 0, 255, 255}) {

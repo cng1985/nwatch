@@ -1,7 +1,8 @@
 package desktop
 
-// RDP 位图是自底向上、从左到右的像素。32 位是 BGRA，24 位是 BGR，16 位是 RGB565。
-// 压缩解码之后仍然是这个方向。这里转成浏览器画布用的自上而下 RGBA。
+// RDP 位图是自底向上、从左到右的像素。24 位和 32 位在解压后按 R、G、B 排列，
+// 16 位是 RGB565。这里转成浏览器画布用的自上而下 RGBA。
+// 按 BGR 交换红蓝会把浅蓝色标题栏画成粉红色，文字也会发花。
 
 func bytesPerPixel(bits uint16) int {
 	switch bits {
@@ -59,12 +60,12 @@ func pixelRGBA(p []byte) (byte, byte, byte, byte) {
 		b := int(v & 0x1f)
 		return byte(r * 255 / 31), byte(g * 255 / 63), byte(b * 255 / 31), 255
 	case 3:
-		return p[2], p[1], p[0], 255
+		return p[0], p[1], p[2], 255
 	default:
 		a := p[3]
 		if a == 0 {
 			a = 255
 		}
-		return p[2], p[1], p[0], a
+		return p[0], p[1], p[2], a
 	}
 }
