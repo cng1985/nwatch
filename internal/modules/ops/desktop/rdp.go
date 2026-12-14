@@ -336,7 +336,7 @@ func (s *rdpScreen) membltLocked(m *pdu.Memblt) (Bitmap, bool) {
 	if compressed {
 		data = core.Decompress(stream, cw, ch, bpp)
 	}
-	rgba := rgbaFromRDP(data, cw, ch, bpp)
+	rgba := rgbaFromTopDown(data, cw, ch, bpp)
 	if rgba == nil {
 		return Bitmap{}, false
 	}
