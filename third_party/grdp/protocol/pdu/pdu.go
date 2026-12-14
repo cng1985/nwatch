@@ -230,6 +230,11 @@ func (c *Client) sendConfirmActivePDU() {
 	inputCapa.KeyboardFunctionKey = c.clientCoreData.KeyboardFnKeys
 	inputCapa.ImeFileName = c.clientCoreData.ImeFileName
 
+	// 不声明表面指令。这类更新没有像素，页面画不出来，点下去会对不上画面。
+	if surf, ok := c.clientCapabilities[CAPSETTYPE_SURFACE_COMMANDS].(*SurfaceCommandsCapability); ok {
+		surf.CmdFlags = 0
+	}
+
 	glyphCapa := c.clientCapabilities[CAPSTYPE_GLYPHCACHE].(*GlyphCapability)
 	/*glyphCapa.GlyphCache[0] = cacheEntry{254, 4}
 	glyphCapa.GlyphCache[1] = cacheEntry{254, 4}
