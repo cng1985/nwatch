@@ -1,8 +1,7 @@
 package desktop
 
-// RDP 位图是自底向上、从左到右的像素。24 位和 32 位在解压后按 R、G、B 排列，
-// 16 位是 RGB565。这里转成浏览器画布用的自上而下 RGBA。
-// 按 BGR 交换红蓝会把浅蓝色标题栏画成粉红色，文字也会发花。
+// 普通位图按自底向上解开。缓存位图的压缩结果已经是自上而下，
+// 再翻一次会让每一块上下颠倒，画面就出现一条条横纹。16 位是 RGB565。
 
 func bytesPerPixel(bits uint16) int {
 	switch bits {
@@ -20,6 +19,15 @@ func bytesPerPixel(bits uint16) int {
 }
 
 func rgbaFromRDP(data []byte, width, height, bpp int) []byte {
+	return rgbaOriented(data, width, height, bpp, true)
+}
+
+// rgbaFromTopDown 用于已经按自上而下解开的缓存位图。再翻一次会把每块画面上下颠倒。
+func rgbaFromTopDown(data []byte, width, height, bpp int) []byte {
+	return rgbaOriented(data, width, height, bpp, false)
+}
+
+func rgbaOriented(data []byte, width, height, bpp int, bottomUp bool) []byte {
 	if width <= 0 || height <= 0 || bpp <= 0 || bpp > 4 {
 		return nil
 	}
@@ -39,7 +47,11 @@ func rgbaFromRDP(data []byte, width, height, bpp int) []byte {
 	}
 	out := make([]byte, width*height*4)
 	for y := 0; y < height; y++ {
-		row := data[(height-1-y)*stride : (height-1-y)*stride+tight]
+		srcY := y
+		if bottomUp {
+			srcY = height - 1 - y
+		}
+		row := data[srcY*stride : srcY*stride+tight]
 		for x := 0; x < width; x++ {
 			r, g, b, a := pixelRGBA(row[x*bpp : x*bpp+bpp])
 			i := (y*width + x) * 4

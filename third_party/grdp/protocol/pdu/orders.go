@@ -469,7 +469,6 @@ func (d *Patblt) Type() int {
 	return ORDER_TYPE_PATBLT
 }
 func (d *Patblt) Unpack(r io.Reader, present uint32, delta bool) error {
-	glog.Infof("Patblt Order")
 	if present&0x01 != 0 {
 		readOrderCoord(r, &d.x, delta)
 	}
