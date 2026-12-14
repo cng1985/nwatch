@@ -212,6 +212,7 @@ onMounted(() => {
   window.addEventListener('mouseup', onWindowUp)
   window.addEventListener('blur', releaseHeld)
   window.addEventListener('click', closeMenus)
+  window.addEventListener('resize', fitCanvases)
   load()
   pingTimer = window.setInterval(ping, 20000)
 })
@@ -222,6 +223,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', onWindowUp)
   window.removeEventListener('blur', releaseHeld)
   window.removeEventListener('click', closeMenus)
+  window.removeEventListener('resize', fitCanvases)
   window.clearInterval(pingTimer)
   for (const tab of [...tabs.value]) closeTab(tab.id)
 })
@@ -284,10 +286,14 @@ function toggleSide() {
 }
 function toggleFull() {
   fullscreen.value = !fullscreen.value
+  nextTick(fitCanvases)
 }
 function activate(id) {
   activeId.value = id
-  nextTick(() => focusCanvas(tabById(id)))
+  nextTick(() => {
+    fitCanvas(tabById(id))
+    focusCanvas(tabById(id))
+  })
 }
 function focusCanvas(tab) {
   document.getElementById('desktop-' + tab?.id)?.focus()
@@ -496,7 +502,10 @@ function onMessage(id, event) {
         canvas.width = tab.width
         canvas.height = tab.height
       }
-      nextTick(() => focusCanvas(tab))
+      nextTick(() => {
+        fitCanvas(tab)
+        focusCanvas(tab)
+      })
     }
     if (msg.type === 'close') {
       tab.closing = true
@@ -540,14 +549,38 @@ function draw(tab, buffer) {
   const pixels = new Uint8ClampedArray(buffer.slice(8, 8 + w * h * 4))
   canvas.getContext('2d').putImageData(new ImageData(pixels, w, h), x, y)
 }
+function fitCanvases() {
+  for (const tab of tabs.value) fitCanvas(tab)
+}
+function fitCanvas(tab) {
+  const canvas = document.getElementById('desktop-' + tab?.id)
+  if (!canvas || !tab?.width || !tab?.height) return
+  const view = canvas.parentElement
+  if (!view) return
+  const scale = Math.min(view.clientWidth / tab.width, view.clientHeight / tab.height)
+  if (!Number.isFinite(scale) || scale <= 0) return
+  const w = Math.max(1, Math.round(tab.width * scale))
+  const h = Math.max(1, Math.round(tab.height * scale))
+  canvas.style.width = w + 'px'
+  canvas.style.height = h + 'px'
+  canvas.style.marginLeft = Math.max(0, Math.floor((view.clientWidth - w) / 2)) + 'px'
+  canvas.style.marginTop = Math.max(0, Math.floor((view.clientHeight - h) / 2)) + 'px'
+  if (!canvas.dataset.fitted && typeof ResizeObserver !== 'undefined') {
+    canvas.dataset.fitted = '1'
+    const obs = new ResizeObserver(() => fitCanvas(tabById(canvas.dataset.tab)))
+    obs.observe(view)
+  }
+}
 function point(canvas, event) {
   const rect = canvas.getBoundingClientRect()
-  if (!rect.width || !rect.height) return { x: 0, y: 0 }
-  const x = Math.round((event.clientX - rect.left) * (canvas.width / rect.width))
-  const y = Math.round((event.clientY - rect.top) * (canvas.height / rect.height))
+  const bw = canvas.width
+  const bh = canvas.height
+  if (!rect.width || !rect.height || !bw || !bh) return { x: 0, y: 0 }
+  const x = Math.round((event.clientX - rect.left) * (bw / rect.width))
+  const y = Math.round((event.clientY - rect.top) * (bh / rect.height))
   return {
-    x: Math.max(0, Math.min(canvas.width - 1, x)),
-    y: Math.max(0, Math.min(canvas.height - 1, y)),
+    x: Math.max(0, Math.min(bw - 1, x)),
+    y: Math.max(0, Math.min(bh - 1, y)),
   }
 }
 function send(tab, msg) {

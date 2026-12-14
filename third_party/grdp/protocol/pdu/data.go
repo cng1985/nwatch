@@ -543,7 +543,11 @@ func (f *BitmapUpdateDataPDU) Unpack(r io.Reader) error {
 			rect.BitmapComprHdr.CbCompMainBodySize, err = core.ReadUint16LE(r)
 			rect.BitmapComprHdr.CbScanWidth, err = core.ReadUint16LE(r)
 			rect.BitmapComprHdr.CbUncompressedSize, err = core.ReadUint16LE(r)
-			ln = rect.BitmapComprHdr.CbCompMainBodySize
+			if rect.BitmapLength >= 8 {
+				ln = rect.BitmapLength - 8
+			} else {
+				ln = 0
+			}
 		}
 
 		rect.BitmapDataStream, err = core.ReadBytes(int(ln), r)
@@ -815,7 +819,11 @@ func (f *FastPathBitmapUpdateDataPDU) Unpack(r io.Reader) error {
 			rect.BitmapComprHdr.CbCompMainBodySize, err = core.ReadUint16LE(r)
 			rect.BitmapComprHdr.CbScanWidth, err = core.ReadUint16LE(r)
 			rect.BitmapComprHdr.CbUncompressedSize, err = core.ReadUint16LE(r)
-			ln = rect.BitmapComprHdr.CbCompMainBodySize
+			if rect.BitmapLength >= 8 {
+				ln = rect.BitmapLength - 8
+			} else {
+				ln = 0
+			}
 		}
 
 		rect.BitmapDataStream, err = core.ReadBytes(int(ln), r)
