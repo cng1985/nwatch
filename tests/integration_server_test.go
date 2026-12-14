@@ -26,6 +26,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/state"
 	"github.com/cng1985/nwatch/internal/modules/notify/mailer"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
+	"github.com/cng1985/nwatch/internal/modules/ops/desktop"
 	"github.com/cng1985/nwatch/internal/modules/ops/docker"
 	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/files"
@@ -75,6 +76,7 @@ type testOptions struct {
 	shellDisabled   bool
 	filesDisabled   bool
 	filesRoots      []string
+	desktopDisabled bool
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -161,6 +163,14 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 	}, download.NewRepository(db), nil)
 	dl.Start()
 	t.Cleanup(dl.Stop)
+	cfg.Desktop.Enabled = !opts.desktopDisabled
+	desktopHub := desktop.NewHub(desktop.Options{
+		Enabled:     cfg.Desktop.Enabled,
+		IdleTimeout: time.Minute,
+		MaxLifetime: time.Hour,
+		MaxSessions: 4,
+	}, desktop.NewRepository(db), []byte(cfg.Security.JWTSecret))
+	t.Cleanup(desktopHub.Close)
 	remoteHub := remote.NewHub(remote.Options{
 		Enabled:     true,
 		IdleTimeout: time.Minute,
@@ -186,6 +196,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 		files.NewController(files.NewResource(filesSvc)),
 		download.NewController(download.NewResource(dl)),
 		remote.NewController(remote.NewResource(remoteHub), remoteHub),
+		desktop.NewController(desktop.NewResource(desktopHub), desktopHub),
 		adminsettings.NewController(adminsettings.NewResource(cfg, store, mail, cron)),
 		adminbackup.NewController(adminbackup.NewResource(cfg, db, store, cron)),
 		adminlogview.NewController(adminlogview.NewResource(db)),

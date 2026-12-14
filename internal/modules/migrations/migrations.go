@@ -7,6 +7,7 @@ import (
 	"github.com/cng1985/nwatch/internal/modules/monitoring/host"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
 	"github.com/cng1985/nwatch/internal/modules/notify/notifier"
+	"github.com/cng1985/nwatch/internal/modules/ops/desktop"
 	"github.com/cng1985/nwatch/internal/modules/ops/download"
 	"github.com/cng1985/nwatch/internal/modules/ops/remote"
 	"github.com/cng1985/nwatch/internal/modules/ops/shell"
@@ -39,6 +40,7 @@ func Models() []any {
 		&download.Task{},
 		&remote.Host{},
 		&remote.Key{},
+		&desktop.Host{},
 		// 系统管理
 		&settings.Setting{},
 		&logging.AppLog{},

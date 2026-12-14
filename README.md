@@ -26,6 +26,7 @@ data/app.db
 - 电脑文件：按资源管理器的方式浏览本机文件夹，上传文件和文件夹，下载，并预览图片、PDF、文本、Word、Excel 和 PowerPoint
 - 离线下载：把 HTTP、HTTPS、FTP、FTPS 和种子（磁力链接或 .torrent）下载到本机，关掉页面也会继续
 - 远程终端：用账号密码或登录证书连接 SSH 主机，打开终端，并按电脑文件的方式访问远程文件夹
+- 远程桌面：用账号密码连接 Windows 远程桌面，在管理台里看画面并用鼠标和键盘操作
 - 系统服务：在管理台列出本机 systemd 服务，启动、停止、重启，并用 journalctl 查看日志
 - Docker：列出本机容器和镜像，启动、停止、重启容器，并查看日志
 - Kubernetes：列出 Pod、Deployment、StatefulSet、DaemonSet 和 Service，滚动重启、调整副本，删除 Pod，并查看 Pod 日志
@@ -36,7 +37,7 @@ data/app.db
 - 邮件和所有已启用的通知渠道：连续失败达到阈值后，15 秒通知一次，45 秒再通知一次，之后每 1 分钟通知一次，直到服务恢复。关闭的渠道不发送。某一封邮件发送失败会持续重试，直到成功
 - 证书按 30/14/7/3/1/0 天阈值各提醒一次
 - 检测历史、分钟/小时/天统计、1 小时到 30 天可用率
-- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、远程终端、电脑文件、离线下载、证书、告警、通知、运行日志、分组、用户与角色、系统配置
+- Web 管理台：总览、主机资源、系统服务、Docker、Kubernetes、监控、脚本执行、定时任务、在线终端、远程终端、远程桌面、电脑文件、离线下载、证书、告警、通知、运行日志、分组、用户与角色、系统配置
 - 基于角色的访问控制：内置管理员、运维、只读，也可以自定义角色。一个用户可以有多个角色，菜单和接口都按权限控制
 - 配置导入导出，SQLite 备份
 - 监控列表导出、导入 Excel，便于批量修改和迁移
@@ -62,7 +63,7 @@ internal/modules/
                           metric、alert、dashboard、host、maintenance、script、shared
   notify/                 通知分组：notifier（渠道）、mailer（邮件）
   jobs/                   任务分组：cronjob
-  ops/                    运维分组：shell、service、docker、kube、files、download、remote
+  ops/                    运维分组：shell、service、docker、kube、files、download、remote、desktop
   admin/                  系统管理分组：access、settings、backup、logview
 configs/                  application.yaml、application-dev.yaml、application-pro.yaml
 web/                      Vue 3 管理台（src/）+ 构建产物（dist/）与 Go 嵌入
@@ -124,6 +125,7 @@ APP_KUBERNETES_ENABLED / APP_KUBE_CONTEXT / APP_KUBECONFIG
 APP_FILES_ENABLED / APP_FILES_MAX_UPLOAD_MB
 APP_DOWNLOAD_ENABLED / APP_DOWNLOAD_DIR / APP_DOWNLOAD_TORRENT
 APP_REMOTE_ENABLED
+APP_DESKTOP_ENABLED
 ```
 
 `APP_SMTP_ENCRYPTION` 可以是 `starttls`、`ssl` 或 `none`。收件人有多个时用逗号分隔。界面里保存的邮件配置会覆盖这里的环境变量。完整字段字典见 `docs/deployment.md`。
@@ -227,6 +229,20 @@ docker run --rm -p 8080:8080 \
 默认空闲 15 分钟断开，单次最长 4 小时，同时最多 8 个会话。可以在配置的 `remote` 段调整，或用 `APP_REMOTE_ENABLED=false` 关闭。更换 JWT 密钥后，已经保存的密码和私钥无法解密。
 
 查看会话和证书用 `remote.read`，维护会话和证书用 `remote.write`，连接终端和远程文件夹用 `remote.use`。管理员拥有这些权限。运维默认可以连接和维护，只读默认只能查看。仍保持内置默认权限的运维和只读角色，启动时会补上远程终端。
+
+## 远程桌面
+
+管理台的「远程桌面」用来连接 Windows 的远程桌面（RDP，默认端口 3389）。左侧保存主机，可以按名称、地址、用户名和域搜索。登录用账号和密码。域可以留空，表示这台电脑自己的账号；也可以写成 `CORP`，连接时会按 `CORP\用户名` 登录。
+
+密码加密后保存，列表和连接结果里都不会出现。导出主机列表会带上密码，方便迁到另一台管理台；导入按名称新建或更新，不会删除文件里没有的主机。
+
+连上之后，画面显示在页面里。点击画面后可以用键盘和鼠标，滚轮也能用。页面上有 Ctrl+Alt+Del，因为这个组合键到不了远程电脑。分辨率可以选 1280×720、1366×768、1600×900 或 1920×1080，下一次连接生效。按键按物理键位发送；要输入中文，先在 Windows 里打开输入法。剪贴板不会跟着过来。
+
+切到其他页面时，已经打开的桌面保持连接。默认空闲 15 分钟断开，单次最长 4 小时，同时最多 8 个会话。可以在配置的 `desktop` 段调整，或用 `APP_DESKTOP_ENABLED=false` 关闭。更换 JWT 密钥后，已经保存的密码无法解密。
+
+Windows 需要允许远程桌面，账号要有远程登录权限。连接走 RDP 自己的加密。Windows 给出的证书是主机自己签的，这里不按网站证书去校验。
+
+查看主机用 `desktop.read`，维护主机用 `desktop.write`，打开桌面用 `desktop.use`。管理员拥有这些权限。运维默认可以连接和维护，只读默认只能查看。仍保持内置默认权限的运维和只读角色，启动时会补上远程桌面。
 
 ## 在线终端
 

@@ -40,6 +40,7 @@ const router = createRouter({
         { path: 'cron', component: Cron, meta: { crumbs: ['工作空间', '定时任务'], nav: '/cron', perm: 'cron.read' } },
         { path: 'shell', component: () => import('./views/Shell.vue'), meta: { crumbs: ['工作空间', '在线终端'], nav: '/shell', perm: 'shell.use' } },
         { path: 'remote', component: () => import('./views/Remote.vue'), meta: { crumbs: ['工作空间', '远程终端'], nav: '/remote', perm: 'remote.read', bare: true } },
+        { path: 'desktop', component: () => import('./views/Desktop.vue'), meta: { crumbs: ['工作空间', '远程桌面'], nav: '/desktop', perm: 'desktop.read', bare: true } },
         { path: 'files', component: () => import('./views/Files.vue'), meta: { crumbs: ['工作空间', '电脑文件'], nav: '/files', perm: 'files.read' } },
         { path: 'downloads', component: () => import('./views/Downloads.vue'), meta: { crumbs: ['工作空间', '离线下载'], nav: '/downloads', perm: 'download.read' } },
         { path: 'monitors', component: Monitors, meta: { crumbs: ['工作空间', '监控列表'], nav: '/monitors', perm: 'monitor.read' } },

@@ -1,0 +1,585 @@
+package desktop
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"image"
+	"io"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Bitmap 是一块已经转成 RGBA 的画面，坐标从左上角算起。
+type Bitmap struct {
+	X, Y, Width, Height int
+	RGBA                []byte
+}
+
+// Target 是一次 RDP 连接要去的地方。
+type Target struct {
+	Address  string
+	Username string
+	Password string
+	Width    int
+	Height   int
+}
+
+// Screen 是一条已经登录的远程桌面。
+type Screen interface {
+	Size() (int, int)
+	Close()
+	Done() <-chan struct{}
+	Err() error
+	OnUpdate(func(Bitmap))
+	Move(x, y int)
+	Mouse(x, y, button int, down bool)
+	Wheel(x, y, delta int)
+	Key(code int, down, extended bool)
+	Attention()
+}
+
+// Dialer 打开一条远程桌面。
+type Dialer interface {
+	Dial(ctx context.Context, target Target) (Screen, error)
+}
+
+// Options 是远程桌面会话的运行参数。
+type Options struct {
+	Enabled     bool
+	IdleTimeout time.Duration
+	MaxLifetime time.Duration
+	MaxSessions int
+	TicketTTL   time.Duration
+}
+
+type issued struct {
+	sessionID string
+	exp       time.Time
+}
+
+type viewer struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (v *viewer) Write(kind int, data []byte) error {
+	if v == nil || v.conn == nil {
+		return io.ErrClosedPipe
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_ = v.conn.SetWriteDeadline(time.Now().Add(20 * time.Second))
+	return v.conn.WriteMessage(kind, data)
+}
+
+func (v *viewer) Close() {
+	if v == nil || v.conn == nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_ = v.conn.Close()
+}
+
+type live struct {
+	id      string
+	hostID  uint
+	owner   string
+	screen  Screen
+	width   int
+	height  int
+	fb      *image.RGBA
+	dirty   []image.Rectangle
+	wake    chan struct{}
+	created time.Time
+	touch   time.Time
+	mu      sync.Mutex
+	closed  bool
+	viewGen int
+	view    *viewer
+}
+
+// Hub 管理已经打开的远程桌面。
+type Hub struct {
+	opts     Options
+	repo     *Repository
+	secret   []byte
+	dialer   Dialer
+	mu       sync.Mutex
+	sessions map[string]*live
+	pending  map[string]time.Time
+	tickets  map[string]issued
+	stop     chan struct{}
+	once     sync.Once
+}
+
+func NewHub(opts Options, repo *Repository, secret []byte) *Hub {
+	return NewHubWithDialer(opts, repo, secret, rdpDialer{})
+}
+
+func NewHubWithDialer(opts Options, repo *Repository, secret []byte, dialer Dialer) *Hub {
+	if opts.IdleTimeout <= 0 {
+		opts.IdleTimeout = 15 * time.Minute
+	}
+	if opts.MaxLifetime <= 0 {
+		opts.MaxLifetime = 4 * time.Hour
+	}
+	if opts.MaxSessions <= 0 {
+		opts.MaxSessions = 8
+	}
+	if opts.TicketTTL <= 0 {
+		opts.TicketTTL = 30 * time.Second
+	}
+	if dialer == nil {
+		dialer = rdpDialer{}
+	}
+	h := &Hub{
+		opts:     opts,
+		repo:     repo,
+		secret:   append([]byte(nil), secret...),
+		dialer:   dialer,
+		sessions: map[string]*live{},
+		pending:  map[string]time.Time{},
+		tickets:  map[string]issued{},
+		stop:     make(chan struct{}),
+	}
+	go h.sweep()
+	return h
+}
+
+func (h *Hub) Enabled() bool { return h != nil && h.opts.Enabled }
+
+func (h *Hub) Close() {
+	if h == nil {
+		return
+	}
+	h.once.Do(func() {
+		close(h.stop)
+		h.mu.Lock()
+		all := h.sessions
+		h.sessions = map[string]*live{}
+		h.pending = map[string]time.Time{}
+		h.tickets = map[string]issued{}
+		h.mu.Unlock()
+		for _, item := range all {
+			item.close()
+		}
+	})
+}
+
+func (h *Hub) sweep() {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-h.stop:
+			return
+		case <-ticker.C:
+			h.expire()
+		}
+	}
+}
+
+func (h *Hub) expire() {
+	now := time.Now()
+	h.mu.Lock()
+	var drop []*live
+	for id, item := range h.sessions {
+		item.mu.Lock()
+		idle := now.Sub(item.touch) > h.opts.IdleTimeout
+		life := now.Sub(item.created) > h.opts.MaxLifetime
+		item.mu.Unlock()
+		if idle || life {
+			delete(h.sessions, id)
+			drop = append(drop, item)
+		}
+	}
+	for id, at := range h.pending {
+		if now.Sub(at) > 30*time.Second {
+			delete(h.pending, id)
+		}
+	}
+	for id, item := range h.tickets {
+		if now.After(item.exp) {
+			delete(h.tickets, id)
+		}
+	}
+	h.mu.Unlock()
+	for _, item := range drop {
+		slog.Info("远程桌面已超时", "session", item.id)
+		item.close()
+	}
+}
+
+func (h *Hub) DropHost(id uint) {
+	h.mu.Lock()
+	var ids []string
+	for sid, item := range h.sessions {
+		if item.hostID == id {
+			ids = append(ids, sid)
+		}
+	}
+	h.mu.Unlock()
+	for _, sid := range ids {
+		h.finish(sid)
+	}
+}
+
+// Open 登录一台已保存的主机，并给出一次性连接票据。
+func (h *Hub) Open(ctx context.Context, host Host, owner, password string, width, height int) (string, string, error) {
+	if !h.opts.Enabled {
+		return "", "", ErrDisabled
+	}
+	if password == "" {
+		opened, err := open(h.secret, host.PasswordEnc)
+		if err != nil {
+			return "", "", ErrSecret
+		}
+		password = opened
+	}
+	if password == "" {
+		return "", "", ErrNoPassword
+	}
+	id, err := h.reserve()
+	if err != nil {
+		return "", "", err
+	}
+	screen, err := h.dialer.Dial(ctx, Target{
+		Address:  joinHost(host.Address, host.Port),
+		Username: loginUser(host.Domain, host.Username),
+		Password: password,
+		Width:    width,
+		Height:   height,
+	})
+	if err != nil {
+		h.cancel(id)
+		return "", "", err
+	}
+	w, hgt := screen.Size()
+	if w <= 0 || hgt <= 0 {
+		w, hgt = width, height
+	}
+	now := time.Now()
+	item := &live{
+		id:      id,
+		hostID:  host.ID,
+		owner:   owner,
+		screen:  screen,
+		width:   w,
+		height:  hgt,
+		fb:      image.NewRGBA(image.Rect(0, 0, w, hgt)),
+		wake:    make(chan struct{}, 1),
+		created: now,
+		touch:   now,
+	}
+	screen.OnUpdate(item.paint)
+	h.mu.Lock()
+	delete(h.pending, id)
+	if !h.opts.Enabled {
+		h.mu.Unlock()
+		item.close()
+		return "", "", ErrDisabled
+	}
+	h.sessions[id] = item
+	ticket := h.issueLocked(id)
+	h.mu.Unlock()
+	go func() {
+		<-screen.Done()
+		h.finish(id)
+	}()
+	slog.Info("远程桌面已打开", "user", owner, "host", host.Address, "session", id)
+	return id, ticket, nil
+}
+
+func (h *Hub) reserve() (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.opts.Enabled {
+		return "", ErrDisabled
+	}
+	if len(h.sessions)+len(h.pending) >= h.opts.MaxSessions {
+		return "", ErrBusy
+	}
+	id := newID()
+	h.pending[id] = time.Now()
+	return id, nil
+}
+
+func (h *Hub) cancel(id string) {
+	h.mu.Lock()
+	delete(h.pending, id)
+	h.mu.Unlock()
+}
+
+func (h *Hub) finish(id string) {
+	h.mu.Lock()
+	item := h.sessions[id]
+	delete(h.sessions, id)
+	h.mu.Unlock()
+	if item == nil {
+		return
+	}
+	slog.Info("远程桌面已关闭", "session", id, "user", item.owner)
+	item.close()
+}
+
+func (h *Hub) Get(id string) (*live, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item := h.sessions[id]
+	if item == nil {
+		return nil, ErrNotFound
+	}
+	return item, nil
+}
+
+func (h *Hub) CloseSession(id string) error {
+	h.mu.Lock()
+	item := h.sessions[id]
+	h.mu.Unlock()
+	if item == nil {
+		return ErrNotFound
+	}
+	h.finish(id)
+	return nil
+}
+
+func (h *Hub) Issue(id string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sessions[id] == nil {
+		return "", ErrNotFound
+	}
+	return h.issueLocked(id), nil
+}
+
+func (h *Hub) issueLocked(sessionID string) string {
+	now := time.Now()
+	for id, item := range h.tickets {
+		if now.After(item.exp) {
+			delete(h.tickets, id)
+		}
+	}
+	token := newID()
+	h.tickets[token] = issued{sessionID: sessionID, exp: now.Add(h.opts.TicketTTL)}
+	return token
+}
+
+func (h *Hub) Redeem(token string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.tickets[token]
+	if !ok || time.Now().After(item.exp) {
+		delete(h.tickets, token)
+		return "", ErrNotFound
+	}
+	delete(h.tickets, token)
+	if h.sessions[item.sessionID] == nil {
+		return "", ErrNotFound
+	}
+	return item.sessionID, nil
+}
+
+func (s *live) Size() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.width, s.height
+}
+
+func (s *live) close() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	view := s.view
+	s.view = nil
+	screen := s.screen
+	s.mu.Unlock()
+	if view != nil {
+		view.Close()
+	}
+	if screen != nil {
+		screen.Close()
+	}
+}
+
+func (s *live) paint(b Bitmap) {
+	if b.Width <= 0 || b.Height <= 0 || len(b.RGBA) < b.Width*b.Height*4 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.fb == nil {
+		return
+	}
+	s.touch = time.Now()
+	rect := image.Rect(b.X, b.Y, b.X+b.Width, b.Y+b.Height).Intersect(s.fb.Bounds())
+	if rect.Empty() {
+		return
+	}
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		srcY := y - b.Y
+		srcX := rect.Min.X - b.X
+		si := (srcY*b.Width + srcX) * 4
+		di := s.fb.PixOffset(rect.Min.X, y)
+		copy(s.fb.Pix[di:di+rect.Dx()*4], b.RGBA[si:si+rect.Dx()*4])
+	}
+	if len(s.dirty) >= 48 {
+		s.dirty = []image.Rectangle{s.fb.Bounds()}
+	} else {
+		s.dirty = append(s.dirty, rect)
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *live) snapshot() []Bitmap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fb == nil {
+		return nil
+	}
+	s.dirty = nil
+	return sliceFB(s.fb)
+}
+
+func (s *live) takeDirty() []Bitmap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fb == nil || len(s.dirty) == 0 {
+		return nil
+	}
+	out := make([]Bitmap, 0, len(s.dirty))
+	for _, rect := range s.dirty {
+		rect = rect.Intersect(s.fb.Bounds())
+		if rect.Empty() {
+			continue
+		}
+		w, h := rect.Dx(), rect.Dy()
+		rgba := make([]byte, w*h*4)
+		for row := 0; row < h; row++ {
+			si := s.fb.PixOffset(rect.Min.X, rect.Min.Y+row)
+			copy(rgba[row*w*4:(row+1)*w*4], s.fb.Pix[si:si+w*4])
+		}
+		out = append(out, Bitmap{X: rect.Min.X, Y: rect.Min.Y, Width: w, Height: h, RGBA: rgba})
+	}
+	s.dirty = nil
+	return out
+}
+
+func sliceFB(fb *image.RGBA) []Bitmap {
+	bounds := fb.Bounds()
+	const strip = 64
+	var out []Bitmap
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += strip {
+		h := strip
+		if y+h > bounds.Max.Y {
+			h = bounds.Max.Y - y
+		}
+		w := bounds.Dx()
+		rgba := make([]byte, w*h*4)
+		for row := 0; row < h; row++ {
+			si := fb.PixOffset(bounds.Min.X, y+row)
+			copy(rgba[row*w*4:(row+1)*w*4], fb.Pix[si:si+w*4])
+		}
+		out = append(out, Bitmap{X: bounds.Min.X, Y: y, Width: w, Height: h, RGBA: rgba})
+	}
+	return out
+}
+
+func (s *live) attach(conn *websocket.Conn) (int, *viewer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, nil
+	}
+	old := s.view
+	s.viewGen++
+	s.view = &viewer{conn: conn}
+	s.touch = time.Now()
+	gen := s.viewGen
+	view := s.view
+	if old != nil {
+		go old.Close()
+	}
+	return gen, view
+}
+
+func (s *live) detach(gen int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.viewGen == gen {
+		s.view = nil
+	}
+}
+
+func (s *live) current(gen int) *viewer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.viewGen != gen {
+		return nil
+	}
+	return s.view
+}
+
+type clientMsg struct {
+	Type     string `json:"type"`
+	X        int    `json:"x"`
+	Y        int    `json:"y"`
+	Button   int    `json:"button"`
+	Down     bool   `json:"down"`
+	Delta    int    `json:"delta"`
+	Code     int    `json:"code"`
+	Extended bool   `json:"extended"`
+}
+
+func (s *live) handle(msg clientMsg) {
+	s.mu.Lock()
+	if s.closed || s.screen == nil {
+		s.mu.Unlock()
+		return
+	}
+	screen := s.screen
+	s.touch = time.Now()
+	w, h := s.width, s.height
+	s.mu.Unlock()
+	x := clampCoord(msg.X, w)
+	y := clampCoord(msg.Y, h)
+	switch msg.Type {
+	case "ping":
+	case "move":
+		screen.Move(x, y)
+	case "mouse":
+		screen.Mouse(x, y, msg.Button, msg.Down)
+	case "wheel":
+		screen.Wheel(x, y, msg.Delta)
+	case "key":
+		screen.Key(msg.Code, msg.Down, msg.Extended)
+	case "cad":
+		screen.Attention()
+	}
+}
+
+func clampCoord(v, max int) int {
+	if v < 0 {
+		return 0
+	}
+	if max > 0 && v >= max {
+		return max - 1
+	}
+	return v
+}
+
+func newID() string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
+}

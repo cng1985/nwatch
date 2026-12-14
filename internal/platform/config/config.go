@@ -32,6 +32,7 @@ type Config struct {
 	Files      FilesConfig      `yaml:"files"`
 	Download   DownloadConfig   `yaml:"download"`
 	Remote     RemoteConfig     `yaml:"remote"`
+	Desktop    DesktopConfig    `yaml:"desktop"`
 }
 
 // AppConfig 记录启动定位参数。这些值先于 YAML 确定，YAML 中仅作展示且必须一致。
@@ -193,6 +194,14 @@ type RemoteConfig struct {
 	MaxSessions int           `yaml:"max_sessions"`
 }
 
+// DesktopConfig 控制管理台里的 Windows 远程桌面。密码用登录密钥加密后保存。
+type DesktopConfig struct {
+	Enabled     bool          `yaml:"enabled"`
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	MaxLifetime time.Duration `yaml:"max_lifetime"`
+	MaxSessions int           `yaml:"max_sessions"`
+}
+
 // ShellConfig 控制管理台里的交互式终端。
 type ShellConfig struct {
 	Enabled     bool          `yaml:"enabled"`
@@ -254,6 +263,12 @@ func Default() *Config {
 		Files:      FilesConfig{Enabled: true, MaxUploadMB: 2048},
 		Download:   DownloadConfig{Enabled: true, MaxConcurrent: 3, MaxFileMB: 20480, Torrent: true},
 		Remote: RemoteConfig{
+			Enabled:     true,
+			IdleTimeout: 15 * time.Minute,
+			MaxLifetime: 4 * time.Hour,
+			MaxSessions: 8,
+		},
+		Desktop: DesktopConfig{
 			Enabled:     true,
 			IdleTimeout: 15 * time.Minute,
 			MaxLifetime: 4 * time.Hour,
@@ -525,6 +540,25 @@ func (c *Config) normalizeRemote() error {
 	}
 	if c.Remote.MaxSessions > 32 {
 		c.Remote.MaxSessions = 32
+	}
+	return c.normalizeDesktop()
+}
+
+func (c *Config) normalizeDesktop() error {
+	if c.Desktop.IdleTimeout < time.Minute {
+		c.Desktop.IdleTimeout = 15 * time.Minute
+	}
+	if c.Desktop.MaxLifetime < 10*time.Minute {
+		c.Desktop.MaxLifetime = 4 * time.Hour
+	}
+	if c.Desktop.MaxLifetime < c.Desktop.IdleTimeout {
+		c.Desktop.MaxLifetime = c.Desktop.IdleTimeout
+	}
+	if c.Desktop.MaxSessions <= 0 {
+		c.Desktop.MaxSessions = 8
+	}
+	if c.Desktop.MaxSessions > 32 {
+		c.Desktop.MaxSessions = 32
 	}
 	return nil
 }

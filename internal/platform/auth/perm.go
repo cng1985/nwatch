@@ -26,6 +26,9 @@ const (
 	PermRemoteRead    = "remote.read"
 	PermRemoteWrite   = "remote.write"
 	PermRemoteUse     = "remote.use"
+	PermDesktopRead   = "desktop.read"
+	PermDesktopWrite  = "desktop.write"
+	PermDesktopUse    = "desktop.use"
 
 	PermDockerRead  = "docker.read"
 	PermDockerWrite = "docker.write"
@@ -93,6 +96,9 @@ var catalog = []permDef{
 	{PermRemoteRead, "查看远程终端", "host", "主机"},
 	{PermRemoteWrite, "管理远程终端", "host", "主机"},
 	{PermRemoteUse, "连接远程终端", "host", "主机"},
+	{PermDesktopRead, "查看远程桌面", "host", "主机"},
+	{PermDesktopWrite, "管理远程桌面", "host", "主机"},
+	{PermDesktopUse, "连接远程桌面", "host", "主机"},
 
 	{PermDockerRead, "查看 Docker", "cluster", "容器"},
 	{PermDockerWrite, "管理 Docker", "cluster", "容器"},
@@ -169,6 +175,9 @@ func Normalize(keys []string) ([]string, error) {
 		if key == PermRemoteUse {
 			want[PermRemoteRead] = struct{}{}
 		}
+		if key == PermDesktopUse {
+			want[PermDesktopRead] = struct{}{}
+		}
 	}
 	if len(want) == 0 {
 		return nil, ErrNoPerm
@@ -183,6 +192,11 @@ func Normalize(keys []string) ([]string, error) {
 }
 
 func operatorPerms() []string {
+	return append(operatorPermsBeforeDesktop(), PermDesktopRead, PermDesktopWrite, PermDesktopUse)
+}
+
+// operatorPermsBeforeDesktop 是加入远程桌面之前的运维默认权限。
+func operatorPermsBeforeDesktop() []string {
 	return append(operatorPermsBeforeRemote(), PermRemoteRead, PermRemoteWrite, PermRemoteUse)
 }
 
@@ -255,15 +269,20 @@ func legacyViewerPerms() []string {
 func legacyPermSets(key string) [][]string {
 	switch key {
 	case RoleOperator:
-		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles(), operatorPermsBeforeDownload(), operatorPermsBeforeRemote()}
+		return [][]string{legacyOperatorPerms(), operatorPermsBeforeFiles(), operatorPermsBeforeDownload(), operatorPermsBeforeRemote(), operatorPermsBeforeDesktop()}
 	case RoleViewer:
-		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles(), viewerPermsBeforeDownload(), viewerPermsBeforeRemote()}
+		return [][]string{legacyViewerPerms(), viewerPermsBeforeFiles(), viewerPermsBeforeDownload(), viewerPermsBeforeRemote(), viewerPermsBeforeDesktop()}
 	default:
 		return nil
 	}
 }
 
 func viewerPerms() []string {
+	return append(viewerPermsBeforeDesktop(), PermDesktopRead)
+}
+
+// viewerPermsBeforeDesktop 是加入远程桌面之前的只读默认权限。
+func viewerPermsBeforeDesktop() []string {
 	return append(viewerPermsBeforeRemote(), PermRemoteRead)
 }
 
