@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -430,8 +431,12 @@ func (s *live) paint(b Bitmap) {
 		di := s.fb.PixOffset(rect.Min.X, y)
 		copy(s.fb.Pix[di:di+rect.Dx()*4], b.RGBA[si:si+rect.Dx()*4])
 	}
-	if len(s.dirty) >= 48 {
-		s.dirty = []image.Rectangle{s.fb.Bounds()}
+	if len(s.dirty) >= 400 {
+		box := s.dirty[0]
+		for _, item := range s.dirty[1:] {
+			box = box.Union(item)
+		}
+		s.dirty = []image.Rectangle{box.Union(rect).Intersect(s.fb.Bounds())}
 	} else {
 		s.dirty = append(s.dirty, rect)
 	}
@@ -458,7 +463,7 @@ func (s *live) takeDirty() []Bitmap {
 		return nil
 	}
 	out := make([]Bitmap, 0, len(s.dirty))
-	for _, rect := range s.dirty {
+	for _, rect := range coalesceDirty(s.dirty) {
 		rect = rect.Intersect(s.fb.Bounds())
 		if rect.Empty() {
 			continue
@@ -472,6 +477,48 @@ func (s *live) takeDirty() []Bitmap {
 		out = append(out, Bitmap{X: rect.Min.X, Y: rect.Min.Y, Width: w, Height: h, RGBA: rgba})
 	}
 	s.dirty = nil
+	return out
+}
+
+// coalesceDirty 把同一行里挨着的小块拼成一条，再把上下相接、左右对齐的条拼成一块。
+// 这样一帧画面一次贴上，而不是几十个小方块先后闪出来。
+func coalesceDirty(rects []image.Rectangle) []image.Rectangle {
+	if len(rects) <= 1 {
+		return rects
+	}
+	sort.Slice(rects, func(i, j int) bool {
+		if rects[i].Min.Y != rects[j].Min.Y {
+			return rects[i].Min.Y < rects[j].Min.Y
+		}
+		if rects[i].Max.Y != rects[j].Max.Y {
+			return rects[i].Max.Y < rects[j].Max.Y
+		}
+		return rects[i].Min.X < rects[j].Min.X
+	})
+	rows := make([]image.Rectangle, 0, len(rects))
+	rows = append(rows, rects[0])
+	for _, rect := range rects[1:] {
+		last := &rows[len(rows)-1]
+		if rect.Min.Y == last.Min.Y && rect.Max.Y == last.Max.Y && rect.Min.X <= last.Max.X {
+			if rect.Max.X > last.Max.X {
+				last.Max.X = rect.Max.X
+			}
+			continue
+		}
+		rows = append(rows, rect)
+	}
+	out := make([]image.Rectangle, 0, len(rows))
+	out = append(out, rows[0])
+	for _, rect := range rows[1:] {
+		last := &out[len(out)-1]
+		if rect.Min.X == last.Min.X && rect.Max.X == last.Max.X && rect.Min.Y <= last.Max.Y {
+			if rect.Max.Y > last.Max.Y {
+				last.Max.Y = rect.Max.Y
+			}
+			continue
+		}
+		out = append(out, rect)
+	}
 	return out
 }
 

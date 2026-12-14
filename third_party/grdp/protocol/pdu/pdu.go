@@ -162,15 +162,22 @@ func (*refreshRectPDU) Type2() uint8 { return PDUTYPE2_REFRESH_RECT }
 
 func (*refreshRectPDU) Unpack(io.Reader) error { return nil }
 
-// Refresh 请服务器把这块区域重新用位图画出来。
+// Refresh 请服务器把整屏重新用位图画出来。
 func (c *Client) Refresh(width, height int) {
+	c.RefreshRect(0, 0, width, height)
+}
+
+// RefreshRect 的右下角含在区域内。
+func (c *Client) RefreshRect(x, y, width, height int) {
 	if c == nil || width <= 0 || height <= 0 {
 		return
 	}
 	c.sendDataPDU(&refreshRectPDU{
 		NumberOfAreas: 1,
-		Right:         uint16(width - 1),
-		Bottom:        uint16(height - 1),
+		Left:          uint16(x),
+		Top:           uint16(y),
+		Right:         uint16(x + width - 1),
+		Bottom:        uint16(y + height - 1),
 	})
 }
 

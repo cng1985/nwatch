@@ -213,7 +213,7 @@ func (o *OrderPdu) processAltsecOrder(r io.Reader) error {
 	case ORDER_TYPE_WINDOW:
 	case ORDER_TYPE_COMPDESK_FIRST:
 	case ORDER_TYPE_FRAME_MARKER:
-		core.ReadUInt32LE(r)
+		_, _ = core.ReadUInt32LE(r)
 	}
 
 	return nil
@@ -1062,9 +1062,9 @@ type CacheBitmapV2Order struct {
 	key1               uint32
 	key2               uint32
 	bitmapBpp          uint32
-	bitmapWidth        uint8
-	bitmapHeight       uint8
-	bitmapLength       uint16
+	bitmapWidth        uint16
+	bitmapHeight       uint16
+	bitmapLength       uint32
 	cacheIndex         uint32
 	compressed         bool
 	cbCompFirstRowSize uint16
@@ -1072,6 +1072,40 @@ type CacheBitmapV2Order struct {
 	cbScanWidth        uint16
 	cbUncompressedSize uint16
 	bitmapDataStream   []byte
+}
+
+// 缓存位图 V2 的宽、高、长度和索引是变长整数，不是定长小端。
+// 长度不超过 63 时只有 1 个字节；若按 uint16 去读，会把后面的索引吃掉，图就贴错格子。
+func read2ByteUnsigned(r io.Reader) (uint32, error) {
+	b, err := core.ReadUInt8(r)
+	if err != nil {
+		return 0, err
+	}
+	if b&0x80 == 0 {
+		return uint32(b), nil
+	}
+	next, err := core.ReadUInt8(r)
+	if err != nil {
+		return 0, err
+	}
+	return (uint32(b&0x7F) << 8) | uint32(next), nil
+}
+
+func read4ByteUnsigned(r io.Reader) (uint32, error) {
+	b, err := core.ReadUInt8(r)
+	if err != nil {
+		return 0, err
+	}
+	count := int((b & 0xC0) >> 6)
+	value := uint32(b & 0x3F)
+	for i := 0; i < count; i++ {
+		next, err := core.ReadUInt8(r)
+		if err != nil {
+			return 0, err
+		}
+		value = (value << 8) | uint32(next)
+	}
+	return value, nil
 }
 
 func (s *Secondary) updateCacheBitmapV2Order(r io.Reader, compressed bool, flags uint16) {
@@ -1082,38 +1116,63 @@ func (s *Secondary) updateCacheBitmapV2Order(r io.Reader, compressed bool, flags
 	cb.bitmapBpp = getCbV2Bpp(bitsPerPixelId)
 
 	if cb.flags&CBR2_PERSISTENT_KEY_PRESENT != 0 {
-		cb.key1, _ = core.ReadUInt32LE(r)
-		cb.key2, _ = core.ReadUInt32LE(r)
+		key1, err1 := core.ReadUInt32LE(r)
+		key2, err2 := core.ReadUInt32LE(r)
+		if err1 != nil || err2 != nil {
+			return
+		}
+		cb.key1, cb.key2 = key1, key2
 	}
 
 	if cb.flags&CBR2_HEIGHT_SAME_AS_WIDTH != 0 {
-		cb.bitmapWidth, _ = core.ReadUInt8(r)
+		width, err := read2ByteUnsigned(r)
+		if err != nil {
+			return
+		}
+		cb.bitmapWidth = uint16(width)
 		cb.bitmapHeight = cb.bitmapWidth
 	} else {
-		cb.bitmapWidth, _ = core.ReadUInt8(r)
-		cb.bitmapHeight, _ = core.ReadUInt8(r)
+		width, err1 := read2ByteUnsigned(r)
+		height, err2 := read2ByteUnsigned(r)
+		if err1 != nil || err2 != nil {
+			return
+		}
+		cb.bitmapWidth = uint16(width)
+		cb.bitmapHeight = uint16(height)
 	}
 
-	bitmapLength, _ := core.ReadUint16LE(r)
-	cacheIndex, _ := core.ReadUInt8(r)
+	bitmapLength, err1 := read4ByteUnsigned(r)
+	cacheIndex, err2 := read2ByteUnsigned(r)
+	if err1 != nil || err2 != nil || bitmapLength == 0 || bitmapLength > 8<<20 {
+		return
+	}
 
 	if cb.flags&CBR2_DO_NOT_CACHE != 0 {
 		cb.cacheIndex = 0x7FFF
 	} else {
-		cb.cacheIndex = uint32(cacheIndex)
+		cb.cacheIndex = cacheIndex
 	}
 
-	if compressed {
-		if cb.flags&CBR2_NO_BITMAP_COMPRESSION_HDR == 0 {
-			cb.cbCompFirstRowSize, _ = core.ReadUint16LE(r)
-			cb.cbCompMainBodySize, _ = core.ReadUint16LE(r)
-			cb.cbScanWidth, _ = core.ReadUint16LE(r)
-			cb.cbUncompressedSize, _ = core.ReadUint16LE(r)
-			bitmapLength = cb.cbCompMainBodySize
+	if compressed && cb.flags&CBR2_NO_BITMAP_COMPRESSION_HDR == 0 {
+		first, err1 := core.ReadUint16LE(r)
+		main, err2 := core.ReadUint16LE(r)
+		scan, err3 := core.ReadUint16LE(r)
+		full, err4 := core.ReadUint16LE(r)
+		if err1 != nil || err2 != nil || err3 != nil || err4 != nil || main == 0 {
+			return
 		}
+		cb.cbCompFirstRowSize = first
+		cb.cbCompMainBodySize = main
+		cb.cbScanWidth = scan
+		cb.cbUncompressedSize = full
+		bitmapLength = uint32(main)
 	}
 
-	cb.bitmapDataStream, _ = core.ReadBytes(int(bitmapLength), r)
+	stream, err := core.ReadBytes(int(bitmapLength), r)
+	if err != nil || len(stream) != int(bitmapLength) {
+		return
+	}
+	cb.bitmapDataStream = stream
 	cb.bitmapLength = bitmapLength
 	cb.compressed = compressed
 	storeCachedBitmap(uint16(cb.cacheId), uint16(cb.cacheIndex), int(cb.bitmapWidth), int(cb.bitmapHeight), int(cb.bitmapBpp), compressed, cb.bitmapDataStream)
