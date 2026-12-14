@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-
-	"github.com/tomatome/grdp/glog"
+	"sync"
 
 	"github.com/tomatome/grdp/core"
+
+	"github.com/tomatome/grdp/glog"
 )
 
 type ControlFlag uint8
@@ -165,7 +166,10 @@ func (*FastPathOrdersPDU) FastPathUpdateType() uint8 {
 
 func (f *FastPathOrdersPDU) Unpack(r io.Reader) error {
 	f.NumberOrders, _ = core.ReadUint16LE(r)
-	//glog.Info("NumberOrders:", f.NumberOrders)
+	// 长度被认错时，这个计数值会大得离谱，继续解析会把后面的指令状态带乱。
+	if f.NumberOrders == 0 || f.NumberOrders > 4096 {
+		return nil
+	}
 	for i := 0; i < int(f.NumberOrders); i++ {
 		var o OrderPdu
 		o.ControlFlags, _ = core.ReadUInt8(r)
@@ -220,9 +224,7 @@ func (o *OrderPdu) processSecondaryOrder(r io.Reader) error {
 	flags, _ := core.ReadUint16LE(r)
 	orderType, _ := core.ReadUInt8(r)
 
-	glog.Info("Secondary:", SecondaryOrderType(orderType))
-
-	b, _ := core.ReadBytes(int(length)+13-6, r)
+	b, _ := core.ReadBytes(int(length)+7, r)
 	r0 := bytes.NewReader(b)
 
 	switch orderType {
@@ -389,7 +391,7 @@ func (o *OrderPdu) processPrimaryOrder(r io.Reader) error {
 	case ORDER_TYPE_TEXT2:
 		p = &GlayphIndex{}
 	default:
-		glog.Error("Not Support order type:", orderType)
+		glog.Debug("Not Support order type:", orderType)
 		return errors.New("Not Support order type")
 	}
 	if p != nil {
@@ -422,24 +424,34 @@ type Dstblt struct {
 func (d *Dstblt) Type() int {
 	return ORDER_TYPE_DSTBLT
 }
+
+var dstState Dstblt
+
 func (d *Dstblt) Unpack(r io.Reader, present uint32, delta bool) error {
-	glog.Infof("Dstblt Order")
 	if present&0x01 != 0 {
-		readOrderCoord(r, &d.x, delta)
+		readOrderCoord(r, &dstState.x, delta)
 	}
 	if present&0x02 != 0 {
-		readOrderCoord(r, &d.y, delta)
+		readOrderCoord(r, &dstState.y, delta)
 	}
 	if present&0x04 != 0 {
-		readOrderCoord(r, &d.cx, delta)
+		readOrderCoord(r, &dstState.cx, delta)
 	}
 	if present&0x08 != 0 {
-		readOrderCoord(r, &d.cy, delta)
+		readOrderCoord(r, &dstState.cy, delta)
 	}
 	if present&0x10 != 0 {
-		d.opcode, _ = core.ReadUInt8(r)
+		dstState.opcode, _ = core.ReadUInt8(r)
 	}
+	*d = dstState
 	return nil
+}
+
+func (d *Dstblt) Fill() (x, y, w, h int, opcode byte) {
+	if d == nil {
+		return 0, 0, 0, 0, 0
+	}
+	return int(d.x), int(d.y), int(d.cx), int(d.cy), d.opcode
 }
 
 type Patblt struct {
@@ -712,41 +724,64 @@ type Memblt struct {
 	Srcx        int32
 	Srcy        int32
 	CacheIdx    uint16
+	// 解析到这条指令时缓存里的那张图。索引 32767 会被下一条立刻覆盖。
+	snapW, snapH, snapBpp int
+	snapCompressed        bool
+	snap                  []byte
+	snapOK                bool
 }
 
 func (d *Memblt) Type() int {
 	return ORDER_TYPE_MEMBLT
 }
+
+var memState Memblt
+
 func (d *Memblt) Unpack(r io.Reader, present uint32, delta bool) error {
 	if present&0x0001 != 0 {
-		d.CacheId, _ = core.ReadUInt8(r)
-		d.ColourTable, _ = core.ReadUInt8(r)
+		memState.CacheId, _ = core.ReadUInt8(r)
+		memState.ColourTable, _ = core.ReadUInt8(r)
 	}
 	if present&0x0002 != 0 {
-		readOrderCoord(r, &d.X, delta)
+		readOrderCoord(r, &memState.X, delta)
 	}
 	if present&0x0004 != 0 {
-		readOrderCoord(r, &d.Y, delta)
+		readOrderCoord(r, &memState.Y, delta)
 	}
 	if present&0x0008 != 0 {
-		readOrderCoord(r, &d.Cx, delta)
+		readOrderCoord(r, &memState.Cx, delta)
 	}
 	if present&0x0010 != 0 {
-		readOrderCoord(r, &d.Cy, delta)
+		readOrderCoord(r, &memState.Cy, delta)
 	}
 	if present&0x0020 != 0 {
-		d.Opcode, _ = core.ReadUInt8(r)
+		memState.Opcode, _ = core.ReadUInt8(r)
 	}
 	if present&0x0040 != 0 {
-		readOrderCoord(r, &d.Srcx, delta)
+		readOrderCoord(r, &memState.Srcx, delta)
 	}
 	if present&0x0080 != 0 {
-		readOrderCoord(r, &d.Srcy, delta)
+		readOrderCoord(r, &memState.Srcy, delta)
 	}
 	if present&0x0100 != 0 {
-		d.CacheIdx, _ = core.ReadUint16LE(r)
+		memState.CacheIdx, _ = core.ReadUint16LE(r)
+	}
+	*d = memState
+	w, h, bpp, compressed, stream, ok := CachedBitmap(uint16(d.CacheId), d.CacheIdx)
+	if ok {
+		d.snapW, d.snapH, d.snapBpp = w, h, bpp
+		d.snapCompressed = compressed
+		d.snap = stream
+		d.snapOK = true
 	}
 	return nil
+}
+
+func (d *Memblt) Snap() (w, h, bpp int, compressed bool, stream []byte, ok bool) {
+	if d == nil || !d.snapOK {
+		return 0, 0, 0, false, nil, false
+	}
+	return d.snapW, d.snapH, d.snapBpp, d.snapCompressed, d.snap, true
 }
 
 type Mem3blt struct {
@@ -960,7 +995,39 @@ func (s *Secondary) updateCacheBitmapOrder(r io.Reader, compressed bool, flags u
 	cb.bitmapComprHdr = bitmapComprHdr
 	cb.bitmapDataStream, _ = core.ReadBytes(int(bitmapLength), r)
 	cb.bitmapLength = bitmapLength
+	storeCachedBitmap(uint16(cb.cacheId), cb.cacheIndex, int(cb.bitmapWidth), int(cb.bitmapHeight), int(cb.bitmapBpp), compressed, cb.bitmapDataStream)
+}
 
+type cachedBitmap struct {
+	w, h, bpp  int
+	compressed bool
+	stream     []byte
+}
+
+var bmpCache = struct {
+	sync.Mutex
+	m map[uint32]cachedBitmap
+}{m: map[uint32]cachedBitmap{}}
+
+func storeCachedBitmap(id, idx uint16, w, h, bpp int, compressed bool, stream []byte) {
+	if w <= 0 || h <= 0 || bpp <= 0 || len(stream) == 0 {
+		return
+	}
+	buf := append([]byte(nil), stream...)
+	bmpCache.Lock()
+	bmpCache.m[uint32(id)<<16|uint32(idx)] = cachedBitmap{w: w, h: h, bpp: bpp, compressed: compressed, stream: buf}
+	bmpCache.Unlock()
+}
+
+// CachedBitmap 取出之前缓存的位图。bpp 是每个像素的位数。
+func CachedBitmap(id, idx uint16) (w, h, bpp int, compressed bool, stream []byte, ok bool) {
+	bmpCache.Lock()
+	item, found := bmpCache.m[uint32(id)<<16|uint32(idx)]
+	bmpCache.Unlock()
+	if !found {
+		return 0, 0, 0, false, nil, false
+	}
+	return item.w, item.h, item.bpp, item.compressed, append([]byte(nil), item.stream...), true
 }
 
 type CacheBitmapOrder struct {
@@ -1050,7 +1117,7 @@ func (s *Secondary) updateCacheBitmapV2Order(r io.Reader, compressed bool, flags
 	cb.bitmapDataStream, _ = core.ReadBytes(int(bitmapLength), r)
 	cb.bitmapLength = bitmapLength
 	cb.compressed = compressed
-
+	storeCachedBitmap(uint16(cb.cacheId), uint16(cb.cacheIndex), int(cb.bitmapWidth), int(cb.bitmapHeight), int(cb.bitmapBpp), compressed, cb.bitmapDataStream)
 }
 
 type CacheBitmapV3Order struct {

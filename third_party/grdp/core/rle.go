@@ -2,17 +2,24 @@ package core
 
 import (
 	"fmt"
-	"unsafe"
 )
 
 func CVAL(p *[]uint8) int {
+	if len(*p) == 0 {
+		return 0
+	}
 	a := int((*p)[0])
 	*p = (*p)[1:]
 	return a
 }
 
 func CVAL2(p *[]uint8, v *uint16) {
-	*v = *((*uint16)(unsafe.Pointer(&(*p)[0])))
+	if len(*p) < 2 {
+		*v = 0
+		*p = nil
+		return
+	}
+	*v = uint16((*p)[0]) | uint16((*p)[1])<<8
 	*p = (*p)[2:]
 }
 
@@ -245,7 +252,6 @@ func decompress1(output *[]uint8, width, height int, input []uint8, size int) bo
 				}, &count, &x, width)
 				break
 			default:
-				fmt.Printf("bitmap opcode 0x%x\n", opcode)
 				return false
 			}
 		}
@@ -269,6 +275,9 @@ func decompress2(output *[]uint8, width, height int, input []uint8, size int) bo
 	)
 
 	out := make([]uint16, width*height)
+	if len(input) > 0 && input[0] == 0xff {
+		input = input[1:]
+	}
 	for len(input) != 0 {
 		fom_mask = 0
 		code = CVAL(&input)
@@ -463,14 +472,14 @@ func decompress2(output *[]uint8, width, height int, input []uint8, size int) bo
 				}, &count, &x, width)
 				break
 			default:
-				fmt.Printf("bitmap opcode 0x%x\n", opcode)
 				return false
 			}
 		}
 	}
 	j := 0
 	for _, v := range out {
-		(*output)[j], (*output)[j+1] = PutUint16BE(v)
+		(*output)[j] = uint8(v)
+		(*output)[j+1] = uint8(v >> 8)
 		j += 2
 	}
 	return true
@@ -716,7 +725,6 @@ func decompress3(output *[]uint8, width, height int, input []uint8, size int) bo
 				}, &count, &x, width)
 				break
 			default:
-				fmt.Printf("bitmap opcode 0x%x\n", opcode)
 				return false
 			}
 		}
