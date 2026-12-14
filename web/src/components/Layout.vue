@@ -39,7 +39,7 @@
       </header>
       <div class="content">
         <router-view v-slot="{ Component }">
-          <keep-alive include="Shell,Remote">
+          <keep-alive include="Shell,Remote,Desktop">
             <component :is="Component" />
           </keep-alive>
         </router-view>

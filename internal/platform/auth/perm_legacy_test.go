@@ -42,6 +42,9 @@ func TestLegacyRolesUpgradeToFiles(t *testing.T) {
 	if !hasPerm(current, PermRemoteRead) || !hasPerm(current, PermRemoteWrite) || !hasPerm(current, PermRemoteUse) {
 		t.Fatalf("operator remote %v", current)
 	}
+	if !hasPerm(current, PermDesktopRead) || !hasPerm(current, PermDesktopWrite) || !hasPerm(current, PermDesktopUse) {
+		t.Fatalf("operator desktop %v", current)
+	}
 	currentRaw, err := json.Marshal(current)
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +59,13 @@ func TestLegacyRolesUpgradeToFiles(t *testing.T) {
 	if !matchesAnyLegacy(string(beforeRemote), legacyPermSets(RoleOperator)) {
 		t.Fatal("operator defaults before remote should upgrade")
 	}
+	beforeDesktop, err := json.Marshal(operatorPermsBeforeDesktop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(beforeDesktop), legacyPermSets(RoleOperator)) {
+		t.Fatal("operator defaults before desktop should upgrade")
+	}
 	viewer := viewerPerms()
 	if !hasPerm(viewer, PermFilesRead) || hasPerm(viewer, PermFilesWrite) || !hasPerm(viewer, PermDownloadRead) || hasPerm(viewer, PermDownloadWrite) {
 		t.Fatalf("viewer %v", viewer)
@@ -63,12 +73,22 @@ func TestLegacyRolesUpgradeToFiles(t *testing.T) {
 	if !hasPerm(viewer, PermRemoteRead) || hasPerm(viewer, PermRemoteWrite) || hasPerm(viewer, PermRemoteUse) {
 		t.Fatalf("viewer remote %v", viewer)
 	}
+	if !hasPerm(viewer, PermDesktopRead) || hasPerm(viewer, PermDesktopWrite) || hasPerm(viewer, PermDesktopUse) {
+		t.Fatalf("viewer desktop %v", viewer)
+	}
 	viewerRemote, err := json.Marshal(viewerPermsBeforeRemote())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !matchesAnyLegacy(string(viewerRemote), legacyPermSets(RoleViewer)) {
 		t.Fatal("viewer defaults before remote should upgrade")
+	}
+	viewerDesktop, err := json.Marshal(viewerPermsBeforeDesktop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesAnyLegacy(string(viewerDesktop), legacyPermSets(RoleViewer)) {
+		t.Fatal("viewer defaults before desktop should upgrade")
 	}
 	viewerDownload, err := json.Marshal(viewerPermsBeforeDownload())
 	if err != nil {

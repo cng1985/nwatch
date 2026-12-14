@@ -114,3 +114,10 @@ remote:
   idle_timeout: 15m
   max_lifetime: 4h
   max_sessions: 8
+
+# 管理台里的 Windows 远程桌面。密码用登录密钥加密后保存。
+desktop:
+  enabled: true
+  idle_timeout: 15m
+  max_lifetime: 4h
+  max_sessions: 8

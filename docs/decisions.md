@@ -83,3 +83,10 @@
 - **原因**：规范按独立业务能力计数，不按文件或路由数量。这里只有保存的主机、登录证书、以及一条已经打开的 SSH 连接。终端、远程文件夹和资源查看共用这条连接，不是三个业务。
 - **影响**：路由和 JSON 不变。主机导入导出属于主机维护。Linux 日常启停使用 `scripts/nwatch.sh`。
 - **验证**：`tests/remote_test.go` 覆盖连接、证书、远程文件和主机导入导出。`sh scripts/nwatch.sh` 无参数时退出码为 2。
+
+## D13：Windows 远程桌面
+
+- **决策**：管理台增加 Windows 远程桌面。主机和密码单独放在 `desktop_hosts`，密码用 AES-GCM 加密，密钥与远程终端相同，来自 JWT 登录密钥。浏览器通过一次性票据升级 WebSocket，服务端用 RDP 连接目标主机，把画面转成 RGBA 推到页面，再把鼠标、滚轮和键盘扫描码送回去。协议实现使用 `third_party/grdp`（tomatome/grdp 的本地副本），并去掉剪贴板、远程应用和动态通道，这样可以在 `CGO_ENABLED=0` 下编译。
+- **原因**：远程终端只能连 SSH。Windows 主机需要的是远程桌面。引入 CGO 会打断现有的跨平台打包。
+- **影响**：剪贴板不同步。按键按物理键位发送。RDP 的 TLS 使用主机自己的证书，连接时不按网站证书校验。关闭功能用 `desktop.enabled: false` 或 `APP_DESKTOP_ENABLED=false`。更换 `APP_JWT_SECRET` 后，已经保存的密码无法解密。
+- **验证**：`internal/modules/ops/desktop` 覆盖画面翻转、票据只能用一次，以及键鼠转发。`tests/desktop_test.go` 覆盖密码不出现在列表里、导入导出，以及连不上的端口不会把密码带回页面。
