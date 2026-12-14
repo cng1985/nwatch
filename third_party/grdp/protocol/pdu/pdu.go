@@ -108,7 +108,7 @@ func NewPDULayer(t core.Transport) *PDULayer {
 			CAPSETTYPE_SURFACE_COMMANDS: &SurfaceCommandsCapability{
 				CmdFlags: SURFCMDS_SET_SURFACE_BITS | SURFCMDS_STREAM_SURFACE_BITS | SURFCMDS_FRAME_MARKER,
 			},
-			CAPSSETTYPE_FRAME_ACKNOWLEDGE: &FrameAcknowledgeCapability{2},
+			CAPSSETTYPE_FRAME_ACKNOWLEDGE: &FrameAcknowledgeCapability{0},
 		},
 	}
 
@@ -147,6 +147,31 @@ func NewClient(t core.Transport) *Client {
 	}
 	c.transport.Once("connect", c.connect)
 	return c
+}
+
+type refreshRectPDU struct {
+	NumberOfAreas uint8 `struc:"uint8"`
+	Pad           [3]byte
+	Left          uint16 `struc:"little"`
+	Top           uint16 `struc:"little"`
+	Right         uint16 `struc:"little"`
+	Bottom        uint16 `struc:"little"`
+}
+
+func (*refreshRectPDU) Type2() uint8 { return PDUTYPE2_REFRESH_RECT }
+
+func (*refreshRectPDU) Unpack(io.Reader) error { return nil }
+
+// Refresh 请服务器把这块区域重新用位图画出来。
+func (c *Client) Refresh(width, height int) {
+	if c == nil || width <= 0 || height <= 0 {
+		return
+	}
+	c.sendDataPDU(&refreshRectPDU{
+		NumberOfAreas: 1,
+		Right:         uint16(width - 1),
+		Bottom:        uint16(height - 1),
+	})
 }
 
 func (c *Client) connect(data *gcc.ClientCoreData, userId uint16, channelId uint16) {
@@ -191,7 +216,7 @@ func (c *Client) sendConfirmActivePDU() {
 	generalCapa.OSMinorType = OSMINORTYPE_WINDOWS_NT
 	generalCapa.ExtraFlags = LONG_CREDENTIALS_SUPPORTED | NO_BITMAP_COMPRESSION_HDR |
 		FASTPATH_OUTPUT_SUPPORTED | AUTORECONNECT_SUPPORTED
-	generalCapa.RefreshRectSupport = 0
+	generalCapa.RefreshRectSupport = 1
 	generalCapa.SuppressOutputSupport = 0
 
 	bitmapCapa := c.clientCapabilities[CAPSTYPE_BITMAP].(*BitmapCapability)
@@ -200,13 +225,16 @@ func (c *Client) sendConfirmActivePDU() {
 	bitmapCapa.DesktopHeight = c.clientCoreData.DesktopHeight
 	bitmapCapa.DesktopResizeFlag = 0x0001
 
-	// 保持原来的绘图能力。把这些标志清掉后，Windows 会在登录完成前断开，页面只能看到「无法打开远程桌面」。
 	orderCapa := c.clientCapabilities[CAPSTYPE_ORDER].(*OrderCapability)
 	orderCapa.OrderFlags = NEGOTIATEORDERSUPPORT | ZEROBOUNDSDELTASSUPPORT | COLORINDEXSUPPORT | ORDERFLAGS_EXTRA_FLAGS
 	orderCapa.OrderSupportExFlags |= ORDERFLAGS_EX_ALTSEC_FRAME_MARKER_SUPPORT
 	orderCapa.OrderSupport[TS_NEG_DSTBLT_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_PATBLT_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_SCRBLT_INDEX] = 1
+	orderCapa.OrderSupport[TS_NEG_MEMBLT_INDEX] = 1
+	if surf, ok := c.clientCapabilities[CAPSETTYPE_SURFACE_COMMANDS].(*SurfaceCommandsCapability); ok {
+		surf.CmdFlags = 0
+	}
 	//orderCapa.OrderSupport[TS_NEG_LINETO_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEMBLT_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEM3BLT_INDEX] = 1
@@ -219,8 +247,6 @@ func (c *Client) sendConfirmActivePDU() {
 	orderCapa.OrderSupport[TS_NEG_POLYGON_CB_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_SC_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_CB_INDEX] = 1*/
-	orderCapa.OrderSupport[TS_NEG_FAST_GLYPH_INDEX] = 1
-
 	inputCapa := c.clientCapabilities[CAPSTYPE_INPUT].(*InputCapability)
 	inputCapa.Flags = INPUT_FLAG_SCANCODES | INPUT_FLAG_MOUSEX | INPUT_FLAG_UNICODE
 	inputCapa.KeyboardLayout = c.clientCoreData.KbdLayout
@@ -388,21 +414,11 @@ func (c *Client) recvPDU(s []byte) {
 	}
 }
 
-// readFastPathLength 读取快速路径更新的长度。最高位为 0 时只有一个字节；
-// 为 1 时长度是 15 位，高 7 位在第一字节，低 8 位在下一字节。
+// readFastPathLength 读取一条快速更新的字节数。这里是小端的 16 位长度，
+// 和这台 Windows 实际发出的包一致；按 7/15 位去读会把一幅大图切碎。
 func readFastPathLength(r io.Reader) (int, error) {
-	b, err := core.ReadUInt8(r)
-	if err != nil {
-		return 0, err
-	}
-	if b&0x80 == 0 {
-		return int(b), nil
-	}
-	b2, err := core.ReadUInt8(r)
-	if err != nil {
-		return 0, err
-	}
-	return int(b&0x7F)<<8 | int(b2), nil
+	n, err := core.ReadUint16LE(r)
+	return int(n), err
 }
 
 func (c *Client) RecvFastPath(secFlag byte, s []byte) {
@@ -415,9 +431,9 @@ func (c *Client) RecvFastPath(secFlag byte, s []byte) {
 		}
 		updateCode := updateHeader & 0x0f
 		fragmentation := updateHeader & 0x30
-		// 压缩标志在 updateHeader 的高两位，取值 2 表示后面还有 compressionFlags。
+		// 高两位只要不是 0，后面就有一个 compressionFlags 字节。
 		var compressionFlags uint8 = 0
-		if (updateHeader&0xC0)>>6 == FASTPATH_OUTPUT_COMPRESSION_USED {
+		if updateHeader&0xC0 != 0 {
 			compressionFlags, err = core.ReadUInt8(r)
 			if err != nil {
 				return

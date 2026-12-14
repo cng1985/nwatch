@@ -173,7 +173,8 @@ func NewRDPInfo() *RDPInfo {
 	info := &RDPInfo{
 		Flag: INFO_MOUSE | INFO_UNICODE | INFO_MAXIMIZESHELL |
 			INFO_ENABLEWINDOWSKEY | INFO_DISABLECTRLALTDEL | INFO_MOUSE_HAS_WHEEL |
-			INFO_FORCE_ENCRYPTED_CS_PDU | INFO_AUTOLOGON,
+			INFO_FORCE_ENCRYPTED_CS_PDU | INFO_LOGONNOTIFY | INFO_LOGONERRORS |
+			INFO_NOAUDIOPLAYBACK,
 		Domain:         []byte{0, 0},
 		UserName:       []byte{0, 0},
 		Password:       []byte{0, 0},
@@ -493,6 +494,10 @@ func (c *Client) connect(clientData []interface{}, serverData []interface{}, use
 
 	if c.enableEncryption {
 		c.sendClientRandom()
+		// 标准 RDP 安全才把口令放进 Client Info。NLA 已经登录过，再带上自动登录会让 Windows 停在能力交换之前。
+		c.info.Flag |= INFO_AUTOLOGON
+	} else {
+		c.info.Password = []byte{0, 0}
 	}
 
 	c.sendInfoPkt()
@@ -718,7 +723,7 @@ func (c *Client) recvLicenceInfo(channel string, s []byte) {
 		goto connect
 	case lic.ERROR_ALERT:
 		message := p.LicensingMessage.(*lic.ErrorMessage)
-		glog.Info("sec ERROR_ALERT and ErrorCode:", message.DwErrorCode)
+		glog.Info("sec ERROR_ALERT ErrorCode:", message.DwErrorCode, "State:", message.DwStateTransaction)
 		if message.DwErrorCode == lic.STATUS_VALID_CLIENT && message.DwStateTransaction == lic.ST_NO_TRANSITION {
 			goto connect
 		}

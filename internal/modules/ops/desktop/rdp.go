@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"log"
 	"log/slog"
@@ -99,6 +100,7 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 		screen.onOrders(orders)
 	})
 	client.On("ready", func() {
+		client.Refresh(target.Width, target.Height)
 		if phase.CompareAndSwap(0, 1) {
 			result <- nil
 		}
@@ -227,12 +229,22 @@ func (s *rdpScreen) onOrders(orders []pdu.OrderPdu) {
 		if order.Primary == nil {
 			continue
 		}
-		scr, ok := order.Primary.Data.(*pdu.Scrblt)
-		if !ok || scr.Opcode != 0xCC {
-			continue
-		}
-		if b, ok := s.moveLocked(scr, order); ok {
-			updates = append(updates, b)
+		switch data := order.Primary.Data.(type) {
+		case *pdu.Scrblt:
+			if data.Opcode != 0xCC {
+				continue
+			}
+			if b, ok := s.moveLocked(data, order); ok {
+				updates = append(updates, b)
+			}
+		case *pdu.Memblt:
+			if b, ok := s.membltLocked(data); ok {
+				updates = append(updates, b)
+			}
+		case *pdu.Dstblt:
+			if b, ok := s.dstbltLocked(data); ok {
+				updates = append(updates, b)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -278,6 +290,71 @@ func (s *rdpScreen) moveLocked(scr *pdu.Scrblt, order pdu.OrderPdu) (Bitmap, boo
 	return Bitmap{X: dst.Min.X, Y: dst.Min.Y, Width: dst.Dx(), Height: dst.Dy(), RGBA: tmp}, true
 }
 
+func (s *rdpScreen) dstbltLocked(d *pdu.Dstblt) (Bitmap, bool) {
+	x, y, w, h, opcode := d.Fill()
+	if w <= 0 || h <= 0 {
+		return Bitmap{}, false
+	}
+	var pix byte
+	switch opcode {
+	case 0x00:
+		pix = 0
+	case 0xFF:
+		pix = 255
+	default:
+		return Bitmap{}, false
+	}
+	rect := image.Rect(x, y, x+w, y+h)
+	if s.fb != nil {
+		rect = rect.Intersect(s.fb.Bounds())
+	} else if s.width > 0 && s.height > 0 {
+		rect = rect.Intersect(image.Rect(0, 0, s.width, s.height))
+	}
+	if rect.Empty() {
+		return Bitmap{}, false
+	}
+	out := make([]byte, rect.Dx()*rect.Dy()*4)
+	for i := 0; i < len(out); i += 4 {
+		out[i], out[i+1], out[i+2], out[i+3] = pix, pix, pix, 255
+	}
+	return Bitmap{X: rect.Min.X, Y: rect.Min.Y, Width: rect.Dx(), Height: rect.Dy(), RGBA: out}, true
+}
+
+func (s *rdpScreen) membltLocked(m *pdu.Memblt) (Bitmap, bool) {
+	if m == nil || m.Cx <= 0 || m.Cy <= 0 || (m.Opcode != 0 && m.Opcode != 0xCC) {
+		return Bitmap{}, false
+	}
+	cw, ch, bits, compressed, stream, ok := m.Snap()
+	if !ok {
+		return Bitmap{}, false
+	}
+	bpp := bits / 8
+	if bpp <= 0 || bpp > 4 {
+		return Bitmap{}, false
+	}
+	data := stream
+	if compressed {
+		data = core.Decompress(stream, cw, ch, bpp)
+	}
+	rgba := rgbaFromRDP(data, cw, ch, bpp)
+	if rgba == nil {
+		return Bitmap{}, false
+	}
+	src := image.Rect(int(m.Srcx), int(m.Srcy), int(m.Srcx)+int(m.Cx), int(m.Srcy)+int(m.Cy))
+	src = src.Intersect(image.Rect(0, 0, cw, ch))
+	if src.Empty() {
+		return Bitmap{}, false
+	}
+	dstX := int(m.X) + src.Min.X - int(m.Srcx)
+	dstY := int(m.Y) + src.Min.Y - int(m.Srcy)
+	out := make([]byte, src.Dx()*src.Dy()*4)
+	for row := 0; row < src.Dy(); row++ {
+		si := ((src.Min.Y+row)*cw + src.Min.X) * 4
+		copy(out[row*src.Dx()*4:(row+1)*src.Dx()*4], rgba[si:si+src.Dx()*4])
+	}
+	return Bitmap{X: dstX, Y: dstY, Width: src.Dx(), Height: src.Dy(), RGBA: out}, true
+}
+
 func (s *rdpScreen) onBitmap(rects []pdu.BitmapData) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -285,11 +362,22 @@ func (s *rdpScreen) onBitmap(rects []pdu.BitmapData) {
 		}
 	}()
 	for _, rect := range rects {
-		b := convertBitmap(rect)
-		if b.Width == 0 || b.Height == 0 {
-			continue
-		}
-		s.emit(b)
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					head := rect.BitmapDataStream
+					if len(head) > 16 {
+						head = head[:16]
+					}
+					slog.Error("位图解码失败", "x", rect.DestLeft, "y", rect.DestTop, "w", rect.Width, "h", rect.Height, "bpp", rect.BitsPerPixel, "flags", rect.Flags, "n", len(rect.BitmapDataStream), "head", fmt.Sprintf("%x", head), "err", rec)
+				}
+			}()
+			b := convertBitmap(rect)
+			if b.Width == 0 || b.Height == 0 {
+				return
+			}
+			s.emit(b)
+		}()
 	}
 }
 
