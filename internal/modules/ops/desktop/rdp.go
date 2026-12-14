@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"image"
 	"log"
 	"log/slog"
 	"net"
@@ -41,6 +42,7 @@ type rdpScreen struct {
 	err    error
 	on     func(Bitmap)
 	wait   []Bitmap
+	fb     *image.RGBA
 }
 
 func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
@@ -92,6 +94,9 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 	}
 	client.On("bitmap", func(rects []pdu.BitmapData) {
 		screen.onBitmap(rects)
+	})
+	client.On("orders", func(orders []pdu.OrderPdu) {
+		screen.onOrders(orders)
 	})
 	client.On("ready", func() {
 		if phase.CompareAndSwap(0, 1) {
@@ -176,6 +181,7 @@ func (s *rdpScreen) OnUpdate(fn func(Bitmap)) {
 
 func (s *rdpScreen) emit(b Bitmap) {
 	s.mu.Lock()
+	s.remember(b)
 	fn := s.on
 	if fn == nil {
 		s.wait = append(s.wait, b)
@@ -187,6 +193,89 @@ func (s *rdpScreen) emit(b Bitmap) {
 	}
 	s.mu.Unlock()
 	fn(b)
+}
+
+func (s *rdpScreen) remember(b Bitmap) {
+	if s.fb == nil && s.width > 0 && s.height > 0 {
+		s.fb = image.NewRGBA(image.Rect(0, 0, s.width, s.height))
+	}
+	if s.fb == nil || b.Width <= 0 || b.Height <= 0 || len(b.RGBA) < b.Width*b.Height*4 {
+		return
+	}
+	rect := image.Rect(b.X, b.Y, b.X+b.Width, b.Y+b.Height).Intersect(s.fb.Bounds())
+	if rect.Empty() {
+		return
+	}
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		srcY := y - b.Y
+		srcX := rect.Min.X - b.X
+		si := (srcY*b.Width + srcX) * 4
+		di := s.fb.PixOffset(rect.Min.X, y)
+		copy(s.fb.Pix[di:di+rect.Dx()*4], b.RGBA[si:si+rect.Dx()*4])
+	}
+}
+
+func (s *rdpScreen) onOrders(orders []pdu.OrderPdu) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("解析远程桌面绘图指令失败", "err", rec)
+		}
+	}()
+	updates := make([]Bitmap, 0, 4)
+	s.mu.Lock()
+	for _, order := range orders {
+		if order.Primary == nil {
+			continue
+		}
+		scr, ok := order.Primary.Data.(*pdu.Scrblt)
+		if !ok || scr.Opcode != 0xCC {
+			continue
+		}
+		if b, ok := s.moveLocked(scr, order); ok {
+			updates = append(updates, b)
+		}
+	}
+	s.mu.Unlock()
+	for _, b := range updates {
+		s.emit(b)
+	}
+}
+
+// moveLocked 按 SRCCOPY 把画面里一块矩形搬到新位置。Windows 拖动窗口时发的就是这条指令。
+func (s *rdpScreen) moveLocked(scr *pdu.Scrblt, order pdu.OrderPdu) (Bitmap, bool) {
+	if s.fb == nil || scr == nil || scr.Cx <= 0 || scr.Cy <= 0 {
+		return Bitmap{}, false
+	}
+	x, y := int(scr.X), int(scr.Y)
+	dst := image.Rect(x, y, x+int(scr.Cx), y+int(scr.Cy))
+	if left, top, right, bottom, ok := order.BoundsRect(); ok {
+		dst = dst.Intersect(image.Rect(left, top, right+1, bottom+1))
+	}
+	dst = dst.Intersect(s.fb.Bounds())
+	if dst.Empty() {
+		return Bitmap{}, false
+	}
+	srcX := int(scr.Srcx) + dst.Min.X - x
+	srcY := int(scr.Srcy) + dst.Min.Y - y
+	tmp := make([]byte, dst.Dx()*dst.Dy()*4)
+	bounds := s.fb.Bounds()
+	for row := 0; row < dst.Dy(); row++ {
+		sy := srcY + row
+		for col := 0; col < dst.Dx(); col++ {
+			sx := srcX + col
+			di := (row*dst.Dx() + col) * 4
+			if sx < bounds.Min.X || sy < bounds.Min.Y || sx >= bounds.Max.X || sy >= bounds.Max.Y {
+				continue
+			}
+			si := s.fb.PixOffset(sx, sy)
+			copy(tmp[di:di+4], s.fb.Pix[si:si+4])
+		}
+	}
+	for row := 0; row < dst.Dy(); row++ {
+		di := s.fb.PixOffset(dst.Min.X, dst.Min.Y+row)
+		copy(s.fb.Pix[di:di+dst.Dx()*4], tmp[row*dst.Dx()*4:(row+1)*dst.Dx()*4])
+	}
+	return Bitmap{X: dst.Min.X, Y: dst.Min.Y, Width: dst.Dx(), Height: dst.Dy(), RGBA: tmp}, true
 }
 
 func (s *rdpScreen) onBitmap(rects []pdu.BitmapData) {

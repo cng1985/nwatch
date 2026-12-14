@@ -134,6 +134,15 @@ func (o *OrderPdu) HasBounds() bool {
 	return o.ControlFlags&TS_BOUNDS != 0
 }
 
+// BoundsRect 返回主绘图指令的裁剪框。right、bottom 含在框内。没有裁剪框时 ok 为 false。
+func (o *OrderPdu) BoundsRect() (left, top, right, bottom int, ok bool) {
+	if o == nil || o.Primary == nil || o.ControlFlags&TS_BOUNDS == 0 {
+		return 0, 0, 0, 0, false
+	}
+	b := o.Primary.Bounds
+	return int(b.left), int(b.top), int(b.right), int(b.bottom), true
+}
+
 type Altsec struct {
 }
 

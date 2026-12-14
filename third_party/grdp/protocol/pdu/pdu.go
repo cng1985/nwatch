@@ -200,14 +200,13 @@ func (c *Client) sendConfirmActivePDU() {
 	bitmapCapa.DesktopHeight = c.clientCoreData.DesktopHeight
 	bitmapCapa.DesktopResizeFlag = 0x0001
 
-	// 不协商绘图指令。服务端因此只发送位图，画面坐标和鼠标用的是同一套像素，
-	// 不会出现窗口被搬移后画面还留在原地、点击对不上的情况。
+	// 保持原来的绘图能力。把这些标志清掉后，Windows 会在登录完成前断开，页面只能看到「无法打开远程桌面」。
 	orderCapa := c.clientCapabilities[CAPSTYPE_ORDER].(*OrderCapability)
-	orderCapa.OrderFlags = 0
-	orderCapa.OrderSupportExFlags = 0
-	orderCapa.OrderSupport[TS_NEG_DSTBLT_INDEX] = 0
-	orderCapa.OrderSupport[TS_NEG_PATBLT_INDEX] = 0
-	orderCapa.OrderSupport[TS_NEG_SCRBLT_INDEX] = 0
+	orderCapa.OrderFlags = NEGOTIATEORDERSUPPORT | ZEROBOUNDSDELTASSUPPORT | COLORINDEXSUPPORT | ORDERFLAGS_EXTRA_FLAGS
+	orderCapa.OrderSupportExFlags |= ORDERFLAGS_EX_ALTSEC_FRAME_MARKER_SUPPORT
+	orderCapa.OrderSupport[TS_NEG_DSTBLT_INDEX] = 1
+	orderCapa.OrderSupport[TS_NEG_PATBLT_INDEX] = 1
+	orderCapa.OrderSupport[TS_NEG_SCRBLT_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_LINETO_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEMBLT_INDEX] = 1
 	//orderCapa.OrderSupport[TS_NEG_MEM3BLT_INDEX] = 1
@@ -220,7 +219,7 @@ func (c *Client) sendConfirmActivePDU() {
 	orderCapa.OrderSupport[TS_NEG_POLYGON_CB_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_SC_INDEX] = 1
 	orderCapa.OrderSupport[TS_NEG_ELLIPSE_CB_INDEX] = 1*/
-	orderCapa.OrderSupport[TS_NEG_FAST_GLYPH_INDEX] = 0
+	orderCapa.OrderSupport[TS_NEG_FAST_GLYPH_INDEX] = 1
 
 	inputCapa := c.clientCapabilities[CAPSTYPE_INPUT].(*InputCapability)
 	inputCapa.Flags = INPUT_FLAG_SCANCODES | INPUT_FLAG_MOUSEX | INPUT_FLAG_UNICODE
@@ -229,11 +228,6 @@ func (c *Client) sendConfirmActivePDU() {
 	inputCapa.KeyboardSubType = c.clientCoreData.KeyboardSubType
 	inputCapa.KeyboardFunctionKey = c.clientCoreData.KeyboardFnKeys
 	inputCapa.ImeFileName = c.clientCoreData.ImeFileName
-
-	// 不声明表面指令。这类更新没有像素，页面画不出来，点下去会对不上画面。
-	if surf, ok := c.clientCapabilities[CAPSETTYPE_SURFACE_COMMANDS].(*SurfaceCommandsCapability); ok {
-		surf.CmdFlags = 0
-	}
 
 	glyphCapa := c.clientCapabilities[CAPSTYPE_GLYPHCACHE].(*GlyphCapability)
 	/*glyphCapa.GlyphCache[0] = cacheEntry{254, 4}
@@ -351,6 +345,7 @@ func (c *Client) recvServerFontMapPDU(s []byte) {
 	pdu, err := readPDU(r)
 	if err != nil {
 		glog.Error(err)
+		c.transport.Once("data", c.recvServerFontMapPDU)
 		return
 	}
 	dataPdu, ok := pdu.Message.(*DataPDU)
@@ -360,6 +355,7 @@ func (c *Client) recvServerFontMapPDU(s []byte) {
 		} else {
 			glog.Error("recvServerFontMapPDU ignore message type", pdu.ShareCtrlHeader.PDUType)
 		}
+		c.transport.Once("data", c.recvServerFontMapPDU)
 		return
 	}
 	c.transport.On("data", c.recvPDU)
