@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cng1985/nwatch/internal/platform/errors"
 	"github.com/cng1985/nwatch/internal/platform/middleware"
@@ -236,6 +237,12 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 			if sess.current(gen) == nil {
 				return
 			}
+			if !waitForQuiet(sess, readDone) {
+				return
+			}
+			if sess.current(gen) == nil {
+				return
+			}
 			for _, frame := range sess.takeDirty() {
 				raw, ok := encodeBitmap(frame)
 				if !ok {
@@ -251,6 +258,34 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 			return
 		case <-readDone:
 			return
+		}
+	}
+}
+
+// waitForQuiet 等这一阵子的小块到齐再发送。画面还在进来时最多等 40 毫秒，停了 8 毫秒就发出去。
+func waitForQuiet(sess *live, readDone <-chan struct{}) bool {
+	quiet := time.NewTimer(8 * time.Millisecond)
+	defer quiet.Stop()
+	limit := time.NewTimer(40 * time.Millisecond)
+	defer limit.Stop()
+	for {
+		select {
+		case <-sess.wake:
+			if !quiet.Stop() {
+				select {
+				case <-quiet.C:
+				default:
+				}
+			}
+			quiet.Reset(8 * time.Millisecond)
+		case <-quiet.C:
+			return true
+		case <-limit.C:
+			return true
+		case <-sess.screen.Done():
+			return true
+		case <-readDone:
+			return false
 		}
 	}
 }

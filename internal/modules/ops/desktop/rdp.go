@@ -238,11 +238,11 @@ func (s *rdpScreen) onOrders(orders []pdu.OrderPdu) {
 				updates = append(updates, b)
 			}
 		case *pdu.Memblt:
-			if b, ok := s.membltLocked(data); ok {
+			if b, ok := s.membltLocked(data, order); ok {
 				updates = append(updates, b)
 			}
 		case *pdu.Dstblt:
-			if b, ok := s.dstbltLocked(data); ok {
+			if b, ok := s.dstbltLocked(data, order); ok {
 				updates = append(updates, b)
 			}
 		}
@@ -290,7 +290,7 @@ func (s *rdpScreen) moveLocked(scr *pdu.Scrblt, order pdu.OrderPdu) (Bitmap, boo
 	return Bitmap{X: dst.Min.X, Y: dst.Min.Y, Width: dst.Dx(), Height: dst.Dy(), RGBA: tmp}, true
 }
 
-func (s *rdpScreen) dstbltLocked(d *pdu.Dstblt) (Bitmap, bool) {
+func (s *rdpScreen) dstbltLocked(d *pdu.Dstblt, order pdu.OrderPdu) (Bitmap, bool) {
 	x, y, w, h, opcode := d.Fill()
 	if w <= 0 || h <= 0 {
 		return Bitmap{}, false
@@ -304,7 +304,7 @@ func (s *rdpScreen) dstbltLocked(d *pdu.Dstblt) (Bitmap, bool) {
 	default:
 		return Bitmap{}, false
 	}
-	rect := image.Rect(x, y, x+w, y+h)
+	rect := clipOrder(image.Rect(x, y, x+w, y+h), order)
 	if s.fb != nil {
 		rect = rect.Intersect(s.fb.Bounds())
 	} else if s.width > 0 && s.height > 0 {
@@ -320,7 +320,7 @@ func (s *rdpScreen) dstbltLocked(d *pdu.Dstblt) (Bitmap, bool) {
 	return Bitmap{X: rect.Min.X, Y: rect.Min.Y, Width: rect.Dx(), Height: rect.Dy(), RGBA: out}, true
 }
 
-func (s *rdpScreen) membltLocked(m *pdu.Memblt) (Bitmap, bool) {
+func (s *rdpScreen) membltLocked(m *pdu.Memblt, order pdu.OrderPdu) (Bitmap, bool) {
 	if m == nil || m.Cx <= 0 || m.Cy <= 0 || (m.Opcode != 0 && m.Opcode != 0xCC) {
 		return Bitmap{}, false
 	}
@@ -332,11 +332,14 @@ func (s *rdpScreen) membltLocked(m *pdu.Memblt) (Bitmap, bool) {
 	if bpp <= 0 || bpp > 4 {
 		return Bitmap{}, false
 	}
-	data := stream
+	var rgba []byte
 	if compressed {
-		data = core.Decompress(stream, cw, ch, bpp)
+		// 压缩过的缓存位图解开后已经是自上而下。
+		rgba = rgbaFromTopDown(core.Decompress(stream, cw, ch, bpp), cw, ch, bpp)
+	} else {
+		// 没压缩的缓存位图和普通位图一样，自底向上。
+		rgba = rgbaFromRDP(stream, cw, ch, bpp)
 	}
-	rgba := rgbaFromTopDown(data, cw, ch, bpp)
 	if rgba == nil {
 		return Bitmap{}, false
 	}
@@ -352,7 +355,37 @@ func (s *rdpScreen) membltLocked(m *pdu.Memblt) (Bitmap, bool) {
 		si := ((src.Min.Y+row)*cw + src.Min.X) * 4
 		copy(out[row*src.Dx()*4:(row+1)*src.Dx()*4], rgba[si:si+src.Dx()*4])
 	}
-	return Bitmap{X: dstX, Y: dstY, Width: src.Dx(), Height: src.Dy(), RGBA: out}, true
+	full := image.Rect(dstX, dstY, dstX+src.Dx(), dstY+src.Dy())
+	dst := clipOrder(full, order)
+	if s.fb != nil {
+		dst = dst.Intersect(s.fb.Bounds())
+	} else if s.width > 0 && s.height > 0 {
+		dst = dst.Intersect(image.Rect(0, 0, s.width, s.height))
+	}
+	if dst.Empty() {
+		return Bitmap{}, false
+	}
+	if dst == full {
+		return Bitmap{X: dstX, Y: dstY, Width: src.Dx(), Height: src.Dy(), RGBA: out}, true
+	}
+	ox := dst.Min.X - full.Min.X
+	oy := dst.Min.Y - full.Min.Y
+	w, h := dst.Dx(), dst.Dy()
+	cropped := make([]byte, w*h*4)
+	for row := 0; row < h; row++ {
+		si := ((oy+row)*src.Dx() + ox) * 4
+		copy(cropped[row*w*4:(row+1)*w*4], out[si:si+w*4])
+	}
+	return Bitmap{X: dst.Min.X, Y: dst.Min.Y, Width: w, Height: h, RGBA: cropped}, true
+}
+
+// clipOrder 按绘图指令自带的裁剪框切开矩形。没有裁剪框时原样返回。
+func clipOrder(dst image.Rectangle, order pdu.OrderPdu) image.Rectangle {
+	left, top, right, bottom, ok := order.BoundsRect()
+	if !ok {
+		return dst
+	}
+	return dst.Intersect(image.Rect(left, top, right+1, bottom+1))
 }
 
 func (s *rdpScreen) onBitmap(rects []pdu.BitmapData) {
