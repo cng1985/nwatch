@@ -181,7 +181,7 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 	t.Cleanup(remoteHub.Close)
 
 	registrars := []routing.Registrar{
-		access.NewController(access.NewResource(cfg, tokens, store)),
+		access.NewController(access.NewResource(cfg, tokens, store, db)),
 		monitor.NewController(monitor.NewResource(monitor.NewRepository(db), store, pool, processor)),
 		group.NewController(group.NewResource(group.NewRepository(db))),
 		dashboard.NewController(dashboard.NewResource(db)),

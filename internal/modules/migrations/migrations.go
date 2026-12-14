@@ -3,6 +3,7 @@
 package migrations
 
 import (
+	"github.com/cng1985/nwatch/internal/modules/admin/access"
 	"github.com/cng1985/nwatch/internal/modules/jobs/cronjob"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/host"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
@@ -46,5 +47,6 @@ func Models() []any {
 		&logging.AppLog{},
 		&auth.User{},
 		&auth.Role{},
+		&access.LoginLog{},
 	}
 }

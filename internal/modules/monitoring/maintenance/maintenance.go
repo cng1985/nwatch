@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cng1985/nwatch/internal/modules/admin/access"
 	"github.com/cng1985/nwatch/internal/modules/jobs/cronjob"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/checker"
 	"github.com/cng1985/nwatch/internal/modules/monitoring/shared"
@@ -70,6 +71,7 @@ func (s *Service) RunOnce() {
 	s.purge(&shared.AlertEvent{}, "occurred_at", now.AddDate(0, 0, -snap.EventRetentionDays))
 	s.purge(&notifier.NotificationLog{}, "sent_at", now.AddDate(0, 0, -snap.EventRetentionDays))
 	s.purge(&shell.ShellCommand{}, "created_at", now.AddDate(0, 0, -30))
+	s.purge(&access.LoginLog{}, "created_at", now.AddDate(0, 0, -180))
 	runs := s.settings.RunRetention()
 	cronjob.Prune(s.db, runs)
 	checker.PruneScriptRuns(s.db, runs)

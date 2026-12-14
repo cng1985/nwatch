@@ -5,11 +5,21 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/auth"
 )
 
-// LoginRequest 是登录参数。IP 由服务端从可信连接地址填充。
+// LoginRequest 是登录参数。IP 和浏览器标识由服务端从连接填充，不接受客户端提交。
 type LoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	IP       string `json:"-"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	IP        string `json:"-"`
+	UserAgent string `json:"-"`
+}
+
+// LoginLogSearch 是登录日志分页查询参数。
+type LoginLogSearch struct {
+	Username string `form:"username"`
+	Keyword  string `form:"keyword"`
+	Result   string `form:"result"`
+	Page     int    `form:"page"`
+	PageSize int    `form:"pageSize"`
 }
 
 // SessionResponse 是登录会话与当前用户信息。
