@@ -12,6 +12,8 @@ data/app.db
 
 不依赖 MySQL、Redis 或消息队列。需要时也可以把数据放在 MySQL 或 PostgreSQL 里，见「数据库支持」。
 
+带截图的完整介绍见 [docs/introduction.md](docs/introduction.md)。
+
 ## 能力
 
 - HTTP/HTTPS 检查：方法、请求头、状态码、响应内容、超时和响应时间
