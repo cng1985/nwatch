@@ -12,6 +12,7 @@ import (
 	"github.com/cng1985/nwatch/internal/platform/response"
 	"github.com/cng1985/nwatch/internal/platform/settings"
 	"github.com/cng1985/nwatch/internal/platform/version"
+	"gorm.io/gorm"
 )
 
 // Resource 编排登录会话与用户角色管理业务。
@@ -20,10 +21,11 @@ type Resource struct {
 	tokens   *auth.Service
 	users    *auth.Store
 	settings *settings.Store
+	db       *gorm.DB
 }
 
-func NewResource(cfg *config.Config, tokens *auth.Service, store *settings.Store) *Resource {
-	return &Resource{cfg: cfg, tokens: tokens, users: tokens.Users(), settings: store}
+func NewResource(cfg *config.Config, tokens *auth.Service, store *settings.Store, db *gorm.DB) *Resource {
+	return &Resource{cfg: cfg, tokens: tokens, users: tokens.Users(), settings: store, db: db}
 }
 
 // Login 校验账号密码并签发会话令牌。
@@ -33,11 +35,13 @@ func (r *Resource) Login(ctx context.Context, request *LoginRequest) (response.R
 	}
 	token, principal, err := r.tokens.Login(request.IP, request.Username, request.Password)
 	if err != nil {
+		r.recordLogin(ctx, request.Username, request.IP, request.UserAgent, false, err.Error())
 		if stderrors.Is(err, auth.ErrRateLimited) {
 			return response.Response[SessionResponse]{}, errors.RateLimited(err.Error())
 		}
 		return response.Response[SessionResponse]{}, errors.Unauthorized(err.Error())
 	}
+	r.recordLogin(ctx, principal.Username, request.IP, request.UserAgent, true, "登录成功")
 	body := SessionResponse{
 		Token:                token,
 		Username:             principal.Username,

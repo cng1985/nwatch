@@ -31,6 +31,7 @@ export const navGroups = [
     items: [
       { to: '/groups', label: '监控分组', icon: 'folder', perm: 'group.read' },
       { to: '/logs', label: '运行日志', icon: 'file', perm: 'log.read' },
+      { to: '/login-logs', label: '登录日志', icon: 'lock', perm: 'access.read' },
       { to: '/access', label: '用户与角色', icon: 'user', perm: 'access.read' },
       { to: '/settings', label: '系统配置', icon: 'settings', perm: 'settings.read' },
     ],

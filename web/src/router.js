@@ -9,6 +9,7 @@ import Kubernetes from './views/Kubernetes.vue'
 import Scripts from './views/Scripts.vue'
 import Cron from './views/Cron.vue'
 import Logs from './views/Logs.vue'
+import LoginLogs from './views/LoginLogs.vue'
 import Monitors from './views/Monitors.vue'
 import MonitorEdit from './views/MonitorEdit.vue'
 import MonitorDetail from './views/MonitorDetail.vue'
@@ -53,6 +54,7 @@ const router = createRouter({
         { path: 'notification-logs', component: NotifyLogs, meta: { crumbs: ['告警与通知', '通知日志'], nav: '/notification-logs', perm: 'notifier.read' } },
         { path: 'groups', component: Groups, meta: { crumbs: ['管理', '监控分组'], nav: '/groups', perm: 'group.read' } },
         { path: 'logs', component: Logs, meta: { crumbs: ['管理', '运行日志'], nav: '/logs', perm: 'log.read' } },
+        { path: 'login-logs', component: LoginLogs, meta: { crumbs: ['管理', '登录日志'], nav: '/login-logs', perm: 'access.read' } },
         { path: 'access', component: Access, meta: { crumbs: ['管理', '用户与角色'], nav: '/access', perm: 'access.read' } },
         { path: 'settings', component: Settings, meta: { crumbs: ['管理', '系统配置'], nav: '/settings', perm: 'settings.read' } },
       ],

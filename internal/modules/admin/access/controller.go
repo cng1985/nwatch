@@ -28,6 +28,7 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	authed.POST("/access/roles", middleware.Permit("access.write"), ctl.createRole)
 	authed.PUT("/access/roles/:id", middleware.Permit("access.write"), ctl.updateRole)
 	authed.DELETE("/access/roles/:id", middleware.Permit("access.write"), ctl.deleteRole)
+	authed.GET("/access/login-logs", middleware.Permit("access.read"), ctl.loginLogs)
 	authed.GET("/access/users", middleware.Permit("access.read"), ctl.users)
 	authed.POST("/access/users", middleware.Permit("access.write"), ctl.createUser)
 	authed.PUT("/access/users/:id", middleware.Permit("access.write"), ctl.updateUser)
@@ -41,12 +42,27 @@ func (ctl *Controller) login(c *gin.Context) {
 		return
 	}
 	request.IP = c.ClientIP()
+	request.UserAgent = c.Request.UserAgent()
 	result, err := ctl.resource.Login(c.Request.Context(), &request)
 	if err != nil {
 		response.HandleError(c, err)
 		return
 	}
 	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) loginLogs(c *gin.Context) {
+	var search LoginLogSearch
+	if err := c.ShouldBindQuery(&search); err != nil {
+		response.HandleError(c, errors.BadRequest("请求格式不正确"))
+		return
+	}
+	page, err := ctl.resource.SearchLoginLogs(c.Request.Context(), &search)
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessPage(c, page)
 }
 
 func (ctl *Controller) me(c *gin.Context) {
