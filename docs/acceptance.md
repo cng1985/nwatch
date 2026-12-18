@@ -29,4 +29,11 @@ go test ./...
 cd web && npm run build                 # 前端构建
 ```
 
+远程桌面的剪贴板可以拿本机的 xrdp 当对端核对（平时跳过）。需要 xrdp（`/etc/xrdp/xrdp.ini` 里 `security_layer=rdp`）、能用的 FUSE 和 xclip：
+
+```bash
+NWATCH_XRDP=127.0.0.1:3389 NWATCH_XRDP_USER=用户 NWATCH_XRDP_PASS=密码 \
+go test -run TestXrdpClipboard ./internal/modules/ops/desktop/
+```
+
 集成测试（tests/）覆盖：登录与监控检测流、分页与错误外壳、权限拦截（只读角色）、通知打码与测试发送、连续失败邮件节奏、主机与脚本记录、进程监控创建、定时任务 CRUD 与执行记录查询、执行记录保留天数与超期删除/存档、终端票据与 WebSocket、服务/Docker/Kubernetes 适配与错误映射。
