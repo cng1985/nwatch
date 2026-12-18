@@ -59,6 +59,7 @@
         <div>
           <p>双击左侧主机打开 Windows 桌面。</p>
           <p class="demo-note">主机需要开启远程桌面，账号要允许远程登录。按键按物理键位发送，中文请在 Windows 里打开输入法。</p>
+          <p class="demo-note">连上之后可以和远程电脑互相复制粘贴文字，也可以上传文件、文件夹，下载远程电脑里复制的文件。</p>
           <label class="rd-size-line">分辨率
             <select v-model="sizeId" class="rd-size" aria-label="分辨率" @change="saveSize">
               <option v-for="item in sizes" :key="item.id" :value="item.id">{{ item.label }}</option>
@@ -79,6 +80,11 @@
         <div v-if="active" class="rt-sub">
           <button type="button" class="mode on">桌面</button>
           <button v-if="canUse && enabled && active.sessionId" type="button" class="mode" @click="sendCAD(active)">Ctrl+Alt+Del</button>
+          <template v-if="canUse && active.status === 'connected'">
+            <button v-if="active.files" type="button" class="mode" title="上传后在远程电脑里按 Ctrl+V 粘贴。也可以把文件拖到画面上" @click="pickFiles(false)">上传文件</button>
+            <button v-if="active.files" type="button" class="mode" title="整个文件夹连同里面的目录一起上传" @click="pickFiles(true)">上传文件夹</button>
+            <button v-if="active.clipboard" type="button" class="mode" title="查看远程电脑复制的文字，或把文字送过去" @click="openClip(active)">剪贴板</button>
+          </template>
           <div class="rt-meta">
             <span>{{ who(active) }}</span>
             <span class="rt-bar">|</span>
@@ -93,11 +99,44 @@
           </div>
         </div>
         <div class="rt-stage">
-          <div v-for="tab in tabs" v-show="active && tab.id === active.id" :key="tab.id" class="rd-view">
-            <canvas v-show="tab.status === 'connected'" :id="'desktop-' + tab.id" :data-tab="tab.id" tabindex="0" @mousedown="onDown(tab, $event)" @mousemove="onMove(tab, $event)" @mouseup="onUp(tab, $event)" @contextmenu.prevent @wheel.prevent="onWheel(tab, $event)"></canvas>
+          <div v-if="active && active.status === 'connected' && (active.up || active.remote || active.note)" class="rd-bar">
+            <div v-if="active.up && active.up.state === 'sending'" class="rd-bar-row">
+              <span class="rd-pct">{{ upPercent(active.up) }}</span>
+              <i><b :style="{ width: upPercent(active.up) }"></b></i>
+              <span>正在上传 {{ active.up.done }}/{{ active.up.total }}，{{ bytes(active.up.sent) }} / {{ bytes(active.up.size) }}</span>
+              <span class="rd-name">{{ active.up.label }}</span>
+              <button type="button" class="rd-link" @click="cancelUpload(active)">取消</button>
+            </div>
+            <div v-else-if="active.up && active.up.state === 'ready'" class="rd-bar-row">
+              <span>已放到远程剪贴板：{{ active.up.files }} 个文件，{{ bytes(active.up.size) }}。在远程电脑里打开要放的位置，按 Ctrl+V 粘贴。</span>
+              <button type="button" class="rd-x" aria-label="关闭提示" @click="active.up = null">×</button>
+            </div>
+            <div v-else-if="active.up" class="rd-bar-row bad">
+              <span>上传失败：{{ active.up.message }}</span>
+              <button type="button" class="rd-x" aria-label="关闭提示" @click="active.up = null">×</button>
+            </div>
+            <div v-if="active.remote" class="rd-bar-row">
+              <span>远程电脑复制了 {{ active.remote.count }} 个文件，{{ bytes(active.remote.size) }}</span>
+              <template v-if="active.remote.items.length > 1">
+                <button v-for="item in active.remote.items.slice(0, 4)" :key="item.index" type="button" class="rd-chip" :title="'只下载 ' + item.name" @click="downloadRemote(active, item.index)">{{ item.name }}{{ item.dir ? '/' : '' }}</button>
+                <span v-if="active.remote.items.length > 4 || active.remote.more">…</span>
+              </template>
+              <button type="button" class="rd-go" @click="downloadRemote(active, -1)">{{ active.remote.items.length > 1 || active.remote.items[0]?.dir ? '打包下载' : '下载' }}</button>
+              <button type="button" class="rd-x" aria-label="关闭提示" @click="active.remote = null">×</button>
+            </div>
+            <div v-if="active.note" class="rd-bar-row bad">
+              <span>{{ active.note }}</span>
+              <button type="button" class="rd-x" aria-label="关闭提示" @click="active.note = ''">×</button>
+            </div>
+          </div>
+          <div v-for="tab in tabs" v-show="active && tab.id === active.id" :key="tab.id" class="rd-view" @dragenter="onDragEnter(tab, $event)" @dragover="onDragOver(tab, $event)" @dragleave="onDragLeave(tab)" @drop="onDrop(tab, $event)">
+            <canvas v-show="tab.status === 'connected'" :id="'desktop-' + tab.id" :data-tab="tab.id" tabindex="0" @mousedown="onDown(tab, $event)" @mousemove="onMove(tab, $event)" @mouseup="onUp(tab, $event)" @contextmenu.prevent @wheel.prevent="onWheel(tab, $event)" @focus="pullLocal(tab)"></canvas>
             <p v-if="tab.status !== 'connected'" class="rd-mask">{{ tab.message || '正在连接…' }}</p>
+            <p v-else-if="tab.dropping" class="rd-mask rd-drop">松开后上传。传完在远程电脑里按 Ctrl+V 粘贴。</p>
           </div>
         </div>
+        <input ref="fileInput" type="file" multiple hidden @change="onPick(false, $event)" />
+        <input ref="dirInput" type="file" multiple webkitdirectory directory hidden @change="onPick(true, $event)" />
       </template>
     </div>
 
@@ -125,6 +164,20 @@
       </form>
     </div>
 
+    <div v-if="clipDialog" class="modal-mask" @click.self="closeClip">
+      <form class="modal wide stack" role="dialog" aria-modal="true" aria-label="剪贴板" @submit.prevent="sendClipText">
+        <h3>剪贴板</h3>
+        <p class="demo-note">远程电脑复制的文字会出现在这里。在画面里按 Ctrl+V 会先把本机复制的文字或文件送过去再粘贴；浏览器不允许自动读写剪贴板时，在这里手动处理。</p>
+        <label class="field"><span>文字</span><textarea v-model="clipDialog.text" class="text rd-clip-text" rows="8" maxlength="500000"></textarea></label>
+        <p v-if="dialogError" class="error">{{ dialogError }}</p>
+        <div class="head-actions">
+          <button class="btn ghost" type="button" @click="closeClip">关闭</button>
+          <button class="btn ghost" type="button" :disabled="!clipDialog.text" @click="copyClipLocal">复制到本机</button>
+          <button class="btn primary" :disabled="!clipDialog.text">发送到远程电脑</button>
+        </div>
+      </form>
+    </div>
+
     <div v-if="ask" class="modal-mask" @click.self="ask = null">
       <form class="modal stack" role="dialog" aria-modal="true" aria-label="登录密码" @submit.prevent="submitAsk">
         <h3>登录 {{ ask.name }}</h3>
@@ -143,7 +196,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api, download } from '../api'
-import { isDemo } from '../format'
+import { bytes, isDemo } from '../format'
 import { can } from '../session'
 
 defineOptions({ name: 'Desktop' })
@@ -191,8 +244,18 @@ const fullscreen = ref(false)
 const selectedId = ref(0)
 const hostFile = ref(null)
 const sizeId = ref(localStorage.getItem('nwatch_desktop_size') || '1280x720')
+const fileInput = ref(null)
+const dirInput = ref(null)
+const clipDialog = ref(null)
+const maxUploadMB = ref(2048)
 const sockets = new Map()
 const held = new Set()
+// 一段 4MB，小于普通接口 16MB 的请求体上限，进度也走得细一些。
+const uploadChunk = 4 * 1024 * 1024
+const clipTextMax = 1024 * 1024
+let pasteWait = null
+// 本机剪贴板里最后一次见到的文字。只有它变了，才说明本机又复制了新东西，需要送到远程。
+let lastLocal = ''
 let tabSeq = 0
 let pingTimer = 0
 let moveQueued = false
@@ -213,6 +276,7 @@ onMounted(() => {
   window.addEventListener('blur', releaseHeld)
   window.addEventListener('click', closeMenus)
   window.addEventListener('resize', fitCanvases)
+  window.addEventListener('paste', onPaste)
   load()
   pingTimer = window.setInterval(ping, 20000)
 })
@@ -224,6 +288,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', releaseHeld)
   window.removeEventListener('click', closeMenus)
   window.removeEventListener('resize', fitCanvases)
+  window.removeEventListener('paste', onPaste)
   window.clearInterval(pingTimer)
   for (const tab of [...tabs.value]) closeTab(tab.id)
 })
@@ -311,6 +376,7 @@ async function load() {
   try {
     const info = await api('/api/desktop')
     enabled.value = info.enabled !== false
+    maxUploadMB.value = Number(info.maxUploadMB) || 2048
     hosts.value = (await api('/api/desktop/hosts')) || []
   } catch (err) {
     error.value = err.message
@@ -428,6 +494,17 @@ async function connectHost(item, opts = {}) {
     sessionId: '',
     closing: false,
     resume: 0,
+    clipboard: false,
+    files: false,
+    up: null,
+    remote: null,
+    note: '',
+    clipText: '',
+    synced: '',
+    warned: false,
+    manual: false,
+    dropping: false,
+    dragDepth: 0,
   }
   tabs.value.push(tab)
   const current = tabs.value[tabs.value.length - 1]
@@ -497,6 +574,8 @@ function onMessage(id, event) {
       tab.status = 'connected'
       tab.message = ''
       tab.resume = 0
+      tab.clipboard = !!msg.clipboard
+      tab.files = !!msg.files
       const canvas = document.getElementById('desktop-' + tab.id)
       if (canvas) {
         canvas.width = tab.width
@@ -507,6 +586,15 @@ function onMessage(id, event) {
         focusCanvas(tab)
       })
     }
+    if (msg.type === 'clip') onRemoteText(tab, String(msg.text || ''))
+    if (msg.type === 'files') {
+      // 远程换了剪贴板内容，之前上传的文件已经不在上面了。
+      if (tab.up?.state === 'ready') tab.up = null
+      tab.remote = msg.count > 0 && Array.isArray(msg.items) && msg.items.length
+        ? { seq: msg.seq, count: msg.count, size: msg.size || 0, items: msg.items, more: !!msg.more }
+        : null
+    }
+    if (msg.type === 'notice') tab.note = String(msg.message || '')
     if (msg.type === 'close') {
       tab.closing = true
       tab.status = 'closed'
@@ -627,6 +715,11 @@ function onKeyDown(event) {
   const tab = keyTab()
   const spec = tab && scancodes[event.code]
   if (!spec) return
+  if (event.code === 'KeyV' && (event.ctrlKey || event.metaKey) && !event.altKey && (tab.clipboard || tab.files)) {
+    // 不拦这次按键，浏览器才会给出粘贴事件。V 等本机内容送到远程之后再补发。
+    holdPaste(tab, event.metaKey && !event.ctrlKey)
+    return
+  }
   event.preventDefault()
   held.add(event.code)
   send(tab, { type: 'key', code: spec[0], extended: !!spec[1], down: true })
@@ -634,8 +727,9 @@ function onKeyDown(event) {
 function onKeyUp(event) {
   const spec = scancodes[event.code]
   const tab = keyTab()
-  held.delete(event.code)
+  const wasHeld = held.delete(event.code)
   if (!spec || !tab) return
+  if (event.code === 'KeyV' && !wasHeld) return
   event.preventDefault()
   send(tab, { type: 'key', code: spec[0], extended: !!spec[1], down: false })
 }
@@ -661,5 +755,291 @@ function ping() {
   for (const tab of tabs.value) {
     if (tab.status === 'connected') send(tab, { type: 'ping' })
   }
+}
+
+function tapKey(tab, code, extended = false) {
+  send(tab, { type: 'key', code, extended, down: true })
+  send(tab, { type: 'key', code, extended, down: false })
+}
+function holdPaste(tab, meta) {
+  if (pasteWait) window.clearTimeout(pasteWait.timer)
+  // 剪贴板是空的时候有的浏览器不给粘贴事件，等一下还没来就直接把按键发过去。
+  pasteWait = { tab, meta, timer: window.setTimeout(() => finishPaste(), 400) }
+}
+function finishPaste() {
+  const wait = pasteWait
+  pasteWait = null
+  if (!wait) return
+  window.clearTimeout(wait.timer)
+  const tab = wait.tab
+  if (!wait.meta) {
+    tapKey(tab, 0x2F)
+    return
+  }
+  // Mac 上按的是 Command+V。远程那边先放开 Win 键，再按一次 Ctrl+V。
+  for (const code of ['MetaLeft', 'MetaRight']) {
+    if (!held.delete(code)) continue
+    send(tab, { type: 'key', code: scancodes[code][0], extended: true, down: false })
+  }
+  send(tab, { type: 'key', code: 0x1D, extended: false, down: true })
+  tapKey(tab, 0x2F)
+  send(tab, { type: 'key', code: 0x1D, extended: false, down: false })
+}
+function onPaste(event) {
+  const tab = keyTab()
+  if (!tab) return
+  event.preventDefault()
+  const files = [...(event.clipboardData?.files || [])]
+  const text = event.clipboardData?.getData('text/plain') || ''
+  if (files.length && tab.files) {
+    const sig = files.map((file) => `${file.name}:${file.size}:${file.lastModified}`).join('|')
+    if (tab.up?.state === 'ready' && tab.up.sig === sig) {
+      // 这几个文件刚传过，已经在远程剪贴板上，这次直接粘贴。
+      if (pasteWait) finishPaste()
+      return
+    }
+    // 文件要先传完才能粘贴，这次不补发 V。传完后页面会提示再按一次 Ctrl+V。
+    if (pasteWait) window.clearTimeout(pasteWait.timer)
+    pasteWait = null
+    uploadEntries(tab, files.map((file) => ({ file, rel: file.name })), [], sig)
+    return
+  }
+  if (tab.clipboard) offerLocal(tab, text)
+  if (pasteWait) finishPaste()
+}
+// 本机剪贴板里的文字和上次见到的不一样，才送到远程。这样远程自己复制的内容、
+// 或者刚在「剪贴板」里手动送过去的内容，不会被本机的旧内容顶掉。
+function offerLocal(tab, text) {
+  if (tab.manual) {
+    tab.manual = false
+    lastLocal = text
+    return
+  }
+  if (!text || text === lastLocal) return
+  lastLocal = text
+  pushText(tab, text)
+}
+function pushText(tab, text) {
+  if (!text || text === tab.synced) return true
+  if (new Blob([text]).size > clipTextMax) {
+    tab.note = '这段文字超过 1MB，没有送到远程电脑。'
+    return false
+  }
+  tab.synced = text
+  send(tab, { type: 'clip', text })
+  return true
+}
+// 画面拿到焦点时，如果浏览器已经允许读剪贴板，就把本机复制的文字先送过去。不会主动弹出授权。
+async function pullLocal(tab) {
+  if (!tab?.clipboard || tab.status !== 'connected' || !navigator.clipboard?.readText || !navigator.permissions?.query) return
+  try {
+    const state = await navigator.permissions.query({ name: 'clipboard-read' })
+    if (state.state !== 'granted') return
+    offerLocal(tab, await navigator.clipboard.readText())
+  } catch { /* 浏览器不支持或者没有授权时什么都不做 */ }
+}
+async function onRemoteText(tab, text) {
+  tab.clipText = text
+  tab.synced = text
+  if (clipDialog.value?.tabId === tab.id) clipDialog.value.text = text
+  if (!text || tab.id !== activeId.value) return
+  if (await writeLocal(text, tab)) {
+    lastLocal = text
+    return
+  }
+  if (!tab.warned) {
+    tab.warned = true
+    tab.note = '远程电脑复制了文字，但浏览器不允许自动写到本机剪贴板。点「剪贴板」可以看到并复制。'
+  }
+}
+async function writeLocal(text, tab) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch { /* 换老办法再试一次 */ }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { ok = false }
+  area.remove()
+  if (tab && !clipDialog.value) focusCanvas(tab)
+  return ok
+}
+function openClip(tab) {
+  dialogError.value = ''
+  clipDialog.value = { tabId: tab.id, text: tab.clipText || '' }
+}
+function closeClip() {
+  const tab = tabById(clipDialog.value?.tabId)
+  clipDialog.value = null
+  if (tab) nextTick(() => focusCanvas(tab))
+}
+function sendClipText() {
+  const dialog = clipDialog.value
+  const tab = tabById(dialog?.tabId)
+  if (!tab || !dialog.text) return
+  dialogError.value = ''
+  if (new Blob([dialog.text]).size > clipTextMax) {
+    dialogError.value = '文字不能超过 1MB'
+    return
+  }
+  tab.synced = dialog.text
+  tab.manual = true
+  send(tab, { type: 'clip', text: dialog.text })
+  closeClip()
+}
+async function copyClipLocal() {
+  const dialog = clipDialog.value
+  if (!dialog?.text) return
+  if (await writeLocal(dialog.text, null)) {
+    lastLocal = dialog.text
+    dialogError.value = ''
+    return
+  }
+  dialogError.value = '浏览器不允许写剪贴板，请选中文字后按 Ctrl+C'
+}
+
+function upPercent(up) {
+  if (!up?.size) return up?.total ? Math.round((up.done / up.total) * 100) + '%' : '0%'
+  return Math.min(100, Math.round((up.sent / up.size) * 100)) + '%'
+}
+function pickFiles(folder) {
+  const input = folder ? dirInput.value : fileInput.value
+  input?.click()
+}
+function onPick(folder, event) {
+  const picked = [...(event.target.files || [])]
+  event.target.value = ''
+  const tab = active.value
+  if (!tab || !picked.length) return
+  uploadEntries(tab, picked.map((file) => ({ file, rel: folder ? (file.webkitRelativePath || file.name) : file.name })))
+}
+function uploadURL(tab, batch, rel, offset) {
+  return `/api/desktop/sessions/${tab.sessionId}/uploads/${batch}?path=${encodeURIComponent(rel)}&offset=${offset}`
+}
+async function uploadEntries(tab, list, dirs = [], sig = '') {
+  if (!tab?.files || tab.status !== 'connected' || (!list.length && !dirs.length)) return
+  if (tab.up?.state === 'sending') {
+    tab.note = '上一批文件还在上传，传完再试。'
+    return
+  }
+  tab.note = ''
+  tab.up = { state: 'sending', done: 0, total: list.length, sent: 0, size: list.reduce((sum, item) => sum + item.file.size, 0), label: list[0]?.rel || dirs[0] || '', batch: '', cancelled: false }
+  const up = tab.up
+  try {
+    const tooBig = list.find((item) => item.file.size > maxUploadMB.value * 1024 * 1024)
+    if (tooBig) throw new Error(`「${tooBig.rel}」超过 ${maxUploadMB.value}MB，不能上传`)
+    const begin = await api(`/api/desktop/sessions/${tab.sessionId}/uploads`, { method: 'POST', body: {} })
+    up.batch = begin.batch
+    for (const dir of dirs) {
+      if (up.cancelled) throw new Error('已取消')
+      await api(uploadURL(tab, up.batch, dir, 0) + '&dir=1', { method: 'PUT', body: new Blob([]) })
+    }
+    for (const item of list) {
+      up.label = item.rel
+      let offset = 0
+      do {
+        if (up.cancelled) throw new Error('已取消')
+        const part = item.file.slice(offset, offset + uploadChunk)
+        await api(uploadURL(tab, up.batch, item.rel, offset), { method: 'PUT', body: part })
+        offset += part.size
+        up.sent += part.size
+      } while (offset < item.file.size)
+      up.done += 1
+    }
+    const result = await api(`/api/desktop/sessions/${tab.sessionId}/uploads/${up.batch}/commit`, { method: 'POST', body: {} })
+    tab.up = { state: 'ready', files: result.files || 0, size: result.size || 0, sig }
+  } catch (err) {
+    if (up.batch) api(`/api/desktop/sessions/${tab.sessionId}/uploads/${up.batch}`, { method: 'DELETE' }).catch(() => {})
+    tab.up = up.cancelled ? null : { state: 'failed', message: err.message || '请求失败' }
+  }
+  if (tab.id === activeId.value && !clipDialog.value) focusCanvas(tab)
+}
+function cancelUpload(tab) {
+  if (tab.up?.state === 'sending') tab.up.cancelled = true
+}
+async function downloadRemote(tab, index) {
+  tab.note = ''
+  try {
+    const data = await api(`/api/desktop/sessions/${tab.sessionId}/download`, { method: 'POST', body: index >= 0 ? { index } : {} })
+    const link = document.createElement('a')
+    link.href = '/api/desktop/download?ticket=' + encodeURIComponent(data.ticket)
+    link.download = ''
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (err) {
+    tab.note = err.message || '下载失败'
+  }
+  focusCanvas(tab)
+}
+function hasFiles(event) {
+  return [...(event.dataTransfer?.types || [])].includes('Files')
+}
+function onDragEnter(tab, event) {
+  if (!tab.files || tab.status !== 'connected' || !hasFiles(event)) return
+  tab.dragDepth += 1
+  tab.dropping = true
+}
+function onDragOver(tab, event) {
+  if (!tab.files || tab.status !== 'connected' || !hasFiles(event)) return
+  event.preventDefault()
+  tab.dropping = true
+}
+function onDragLeave(tab) {
+  tab.dragDepth = Math.max(0, tab.dragDepth - 1)
+  if (tab.dragDepth === 0) tab.dropping = false
+}
+async function onDrop(tab, event) {
+  if (!tab.files || tab.status !== 'connected' || !hasFiles(event)) return
+  event.preventDefault()
+  tab.dropping = false
+  tab.dragDepth = 0
+  const out = []
+  const dirs = []
+  const entries = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean)
+  try {
+    if (entries.length) {
+      for (const entry of entries) await filesFromEntry(entry, '', out, dirs)
+    } else {
+      for (const file of event.dataTransfer.files) out.push({ file, rel: file.name })
+    }
+  } catch (err) {
+    tab.note = '读不到拖进来的文件：' + (err.message || '浏览器拒绝了')
+    return
+  }
+  await uploadEntries(tab, out, dirs)
+}
+function readEntries(reader) {
+  return new Promise((resolve, reject) => {
+    const all = []
+    const next = () => reader.readEntries((batch) => {
+      if (!batch.length) resolve(all)
+      else {
+        all.push(...batch)
+        next()
+      }
+    }, reject)
+    next()
+  })
+}
+// 空文件夹不带任何文件，单独记下来，上传时照样建出来。
+async function filesFromEntry(entry, prefix, out, dirs) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject))
+    out.push({ file, rel: prefix ? `${prefix}/${file.name}` : file.name })
+    return
+  }
+  if (!entry.isDirectory) return
+  const children = await readEntries(entry.createReader())
+  const next = prefix ? `${prefix}/${entry.name}` : entry.name
+  if (!children.length) dirs.push(next)
+  for (const child of children) await filesFromEntry(child, next, out, dirs)
 }
 </script>
