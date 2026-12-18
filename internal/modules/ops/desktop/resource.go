@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	stderrors "errors"
+	"io"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
@@ -27,7 +28,75 @@ func (r *Resource) Info(context.Context) (response.Response[Info], error) {
 		MaxSessions:    opts.MaxSessions,
 		IdleTimeoutSec: int(opts.IdleTimeout.Seconds()),
 		MaxLifetimeSec: int(opts.MaxLifetime.Seconds()),
+		Clipboard:      opts.Enabled && opts.Clipboard,
+		FileTransfer:   opts.Enabled && opts.FileTransfer,
+		MaxUploadMB:    int(r.hub.maxUpload() >> 20),
 	}), nil
+}
+
+func (r *Resource) BeginUpload(_ context.Context, id string) (response.Response[UploadBegin], error) {
+	batch, err := r.hub.BeginUpload(id)
+	if err != nil {
+		return response.Response[UploadBegin]{}, mapTransfer(err)
+	}
+	return response.OK(UploadBegin{Batch: batch}), nil
+}
+
+func (r *Resource) WriteUpload(_ context.Context, id, batch, rel string, offset int64, dir bool, body io.Reader) (response.Response[UploadPart], error) {
+	size, err := r.hub.WriteUpload(id, batch, rel, offset, dir, body)
+	if err != nil {
+		return response.Response[UploadPart]{}, mapTransfer(err)
+	}
+	return response.OK(UploadPart{Size: size}), nil
+}
+
+func (r *Resource) CommitUpload(_ context.Context, id, batch, owner string) (response.Response[UploadResult], error) {
+	result, err := r.hub.CommitUpload(id, batch, owner)
+	if err != nil {
+		return response.Response[UploadResult]{}, mapTransfer(err)
+	}
+	return response.OK(result), nil
+}
+
+func (r *Resource) CancelUpload(_ context.Context, id, batch string) (response.Response[map[string]bool], error) {
+	r.hub.CancelUpload(id, batch)
+	return response.OK(map[string]bool{"cancelled": true}), nil
+}
+
+func (r *Resource) DownloadTicket(_ context.Context, id, owner string, index int) (response.Response[DownloadTicket], error) {
+	probe, err := r.hub.OpenDownload(id, index)
+	if err != nil {
+		return response.Response[DownloadTicket]{}, mapTransfer(err)
+	}
+	probe.Close()
+	ticket, err := r.hub.IssueDownload(id, index, owner)
+	if err != nil {
+		return response.Response[DownloadTicket]{}, mapTransfer(err)
+	}
+	return response.OK(DownloadTicket{Ticket: ticket}), nil
+}
+
+func mapTransfer(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case stderrors.Is(err, ErrNotFound):
+		return errors.NotFound("会话不存在或已断开")
+	case stderrors.Is(err, ErrTransferOff), stderrors.Is(err, ErrClipOff), stderrors.Is(err, ErrDisabled):
+		return errors.Forbidden(err.Error())
+	case stderrors.Is(err, ErrUploadBig), stderrors.Is(err, ErrUploadFull):
+		return errors.TooLarge(err.Error())
+	case stderrors.Is(err, ErrUploadBusy), stderrors.Is(err, ErrUploadOffset), stderrors.Is(err, ErrClipNotReady), stderrors.Is(err, ErrClipChanged):
+		return errors.Conflict(err.Error())
+	case stderrors.Is(err, ErrUploadGone), stderrors.Is(err, ErrUploadPath), stderrors.Is(err, ErrUploadMany), stderrors.Is(err, ErrUploadEmpty),
+		stderrors.Is(err, ErrClipName), stderrors.Is(err, ErrClipNoFiles), stderrors.Is(err, ErrClipNoStream), stderrors.Is(err, ErrClipRefused):
+		return errors.BadRequest(err.Error())
+	case stderrors.Is(err, ErrClipTimeout), stderrors.Is(err, errClosed):
+		return errors.Unavailable(err.Error())
+	default:
+		slog.Warn("远程桌面传文件失败", "err", err.Error())
+		return errors.Unavailable("远程桌面传文件失败")
+	}
 }
 
 func (r *Resource) ListHosts(_ context.Context, q string) (response.Response[[]HostResponse], error) {

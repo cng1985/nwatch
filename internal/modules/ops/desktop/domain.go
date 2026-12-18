@@ -8,6 +8,24 @@ type Info struct {
 	MaxSessions    int  `json:"maxSessions"`
 	IdleTimeoutSec int  `json:"idleTimeoutSec"`
 	MaxLifetimeSec int  `json:"maxLifetimeSec"`
+	Clipboard      bool `json:"clipboard"`
+	FileTransfer   bool `json:"fileTransfer"`
+	MaxUploadMB    int  `json:"maxUploadMB"`
+}
+
+// UploadBegin 是一批上传的编号。
+type UploadBegin struct {
+	Batch string `json:"batch"`
+}
+
+// UploadPart 是写完一段之后这个文件的大小。
+type UploadPart struct {
+	Size int64 `json:"size"`
+}
+
+// DownloadTicket 是一次下载的地址票据。
+type DownloadTicket struct {
+	Ticket string `json:"ticket"`
 }
 
 // HostRequest 是新建或修改主机的参数。

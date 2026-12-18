@@ -209,6 +209,8 @@ var envBindings = []envBinding{
 	{"APP_DOWNLOAD_TORRENT", "", func(c *Config, v string) { c.Download.Torrent = truthy(v) }},
 	{"APP_REMOTE_ENABLED", "", func(c *Config, v string) { c.Remote.Enabled = truthy(v) }},
 	{"APP_DESKTOP_ENABLED", "", func(c *Config, v string) { c.Desktop.Enabled = truthy(v) }},
+	{"APP_DESKTOP_CLIPBOARD", "", func(c *Config, v string) { c.Desktop.Clipboard = truthy(v) }},
+	{"APP_DESKTOP_FILE_TRANSFER", "", func(c *Config, v string) { c.Desktop.FileTransfer = truthy(v) }},
 }
 
 func (c *Config) applyEnv() {

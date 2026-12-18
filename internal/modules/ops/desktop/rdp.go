@@ -34,6 +34,10 @@ type rdpDialer struct{}
 type rdpScreen struct {
 	tpkt   *tpkt.TPKT
 	pdu    *pdu.Client
+	sec    *sec.Client
+	clip   *clipEngine
+	clipMu sync.Mutex
+	asm    chanAssembler
 	width  int
 	height int
 	done   chan struct{}
@@ -75,9 +79,17 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 	screen := &rdpScreen{
 		tpkt:   layer,
 		pdu:    client,
+		sec:    security,
 		width:  target.Width,
 		height: target.Height,
 		done:   make(chan struct{}),
+	}
+	if target.ClipText || target.ClipFiles {
+		mcs.AddChannel(clipChannelName, chanOptionInit|chanOptionEncRDP|chanOptionShow)
+		screen.clip = newClipEngine(screen.sendClip, target.ClipText, target.ClipFiles)
+		security.On("channel", func(name string, data []byte) {
+			screen.onChannel(name, data)
+		})
 	}
 	result := make(chan error, 1)
 	var phase atomic.Int32
@@ -116,18 +128,21 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 	})
 	if err := link.Connect(); err != nil {
 		_ = conn.Close()
+		screen.closeClip()
 		return nil, err
 	}
 	select {
 	case err := <-result:
 		if err != nil {
 			_ = layer.Close()
+			screen.closeClip()
 			return nil, classifyLogin(err)
 		}
 		return screen, nil
 	case <-ctx.Done():
 		phase.Store(2)
 		_ = layer.Close()
+		screen.closeClip()
 		if ctx.Err() == context.DeadlineExceeded {
 			return nil, ErrTimeout
 		}
@@ -150,11 +165,58 @@ func (s *rdpScreen) Close() {
 	layer := s.tpkt
 	s.tpkt = nil
 	s.pdu = nil
+	s.sec = nil
 	s.mu.Unlock()
 	if layer != nil {
 		_ = layer.Close()
 	}
 	s.finish(nil)
+}
+
+// Clipboard 给出这条桌面的剪贴板。主机没有打开剪贴板时返回 nil。
+func (s *rdpScreen) Clipboard() Clipboard {
+	if s.clip == nil {
+		return nil
+	}
+	return s.clip
+}
+
+func (s *rdpScreen) closeClip() {
+	if s.clip != nil {
+		s.clip.Close()
+	}
+}
+
+func (s *rdpScreen) onChannel(name string, data []byte) {
+	if s.clip == nil || strings.TrimRight(name, "\x00") != clipChannelName {
+		return
+	}
+	msg, done, err := s.asm.add(data)
+	if err != nil || !done {
+		return
+	}
+	s.clip.Push(msg)
+}
+
+// sendClip 把一条剪贴板消息切成小段发出去。每一段单独占用写锁，传大文件时键盘鼠标不会被堵住。
+func (s *rdpScreen) sendClip(msg []byte) error {
+	s.clipMu.Lock()
+	defer s.clipMu.Unlock()
+	for _, frame := range chanFrames(msg) {
+		s.mu.Lock()
+		security := s.sec
+		s.mu.Unlock()
+		if security == nil {
+			return errClosed
+		}
+		s.write.Lock()
+		_, err := security.SendToChannel(clipChannelName, frame)
+		s.write.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *rdpScreen) finish(err error) {
@@ -167,6 +229,7 @@ func (s *rdpScreen) finish(err error) {
 			s.mu.Unlock()
 		}
 		close(s.done)
+		s.closeClip()
 	})
 }
 

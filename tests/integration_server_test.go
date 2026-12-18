@@ -165,10 +165,14 @@ func newTestServerWithOptions(t *testing.T, opts testOptions) *testServer {
 	t.Cleanup(dl.Stop)
 	cfg.Desktop.Enabled = !opts.desktopDisabled
 	desktopHub := desktop.NewHub(desktop.Options{
-		Enabled:     cfg.Desktop.Enabled,
-		IdleTimeout: time.Minute,
-		MaxLifetime: time.Hour,
-		MaxSessions: 4,
+		Enabled:      cfg.Desktop.Enabled,
+		IdleTimeout:  time.Minute,
+		MaxLifetime:  time.Hour,
+		MaxSessions:  4,
+		Clipboard:    cfg.Desktop.Clipboard,
+		FileTransfer: cfg.Desktop.FileTransfer,
+		TransferDir:  filepath.Join(cfg.App.DataDir, "desktop-transfer"),
+		MaxUpload:    int64(cfg.Files.MaxUploadMB) << 20,
 	}, desktop.NewRepository(db), []byte(cfg.Security.JWTSecret))
 	t.Cleanup(desktopHub.Close)
 	remoteHub := remote.NewHub(remote.Options{

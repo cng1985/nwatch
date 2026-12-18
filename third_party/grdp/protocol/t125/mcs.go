@@ -280,6 +280,11 @@ func (c *MCSClient) SetClientDesktop(width, height uint16) {
 	c.clientCoreData.DesktopHeight = height
 }
 
+// AddChannel 在连接前登记一条静态虚拟通道。名称最多 7 个字符。
+func (c *MCSClient) AddChannel(name string, options uint32) {
+	c.clientNetworkData.AddVirtualChannel(name, options)
+}
+
 func (c *MCSClient) connect(selectedProtocol uint32) {
 	glog.Debug("mcs client on connect", selectedProtocol)
 	c.clientCoreData.ServerSelectedProtocol = selectedProtocol
