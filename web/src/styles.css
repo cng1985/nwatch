@@ -559,7 +559,7 @@ textarea.text { height: auto; padding: 10px 12px; }
 .rt-stage { grid-area: 3 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
 .rt-term { flex: 1; min-height: 0; margin: 12px; border-radius: 12px; overflow: hidden; background: #111; }
 .rd-view { position: relative; flex: 1; min-height: 0; margin: 12px; border-radius: 12px; overflow: hidden; background: #111; }
-.rd-view canvas { display: block; background: #000; outline: none; }
+.rd-view canvas { display: block; max-width: 100%; max-height: 100%; background: #000; outline: none; }
 .rd-mask { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #d5dee6; background: rgba(0, 0, 0, .45); }
 .rd-drop { background: rgba(8, 60, 44, .72); color: #eafff5; font-weight: 650; pointer-events: none; }
 .rd-bar { flex: none; margin: 12px 12px 0; border: 1px solid #cfeedd; border-radius: 10px; background: #f3fbf7; color: #0f5c40; font-size: 13px; overflow: hidden; }

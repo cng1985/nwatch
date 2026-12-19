@@ -352,7 +352,6 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 		sess.detach(gen)
 		view.Close()
 	}()
-	width, height := sess.Size()
 	// 浏览器接上时，第一帧往往已经画进会话，但还没人收。先请远程电脑重画整屏，再等画面到位后发给浏览器。
 	if refresh, ok := sess.screen.(Refresher); ok {
 		refresh.Refresh()
@@ -363,6 +362,7 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 			sess.waitPainted(2 * time.Second)
 		}
 	}
+	width, height := sess.Size()
 	sess.mu.Lock()
 	clipText := sess.clip != nil && sess.clipText
 	clipFiles := sess.clip != nil && sess.clipFiles
@@ -377,14 +377,9 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 			return
 		}
 	}
-	for _, frame := range sess.snapshot() {
-		raw, ok := encodeBitmap(frame)
-		if !ok {
-			continue
-		}
-		if err := view.Write(websocket.BinaryMessage, raw); err != nil {
-			return
-		}
+	sentW, sentH := width, height
+	if err := writeDesktopFrames(view, sess.snapshot()); err != nil {
+		return
 	}
 	readDone := make(chan struct{})
 	go func() {
@@ -403,14 +398,20 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 			if sess.current(gen) == nil {
 				return
 			}
-			for _, frame := range sess.takeDirty() {
-				raw, ok := encodeBitmap(frame)
-				if !ok {
-					continue
-				}
-				if err := view.Write(websocket.BinaryMessage, raw); err != nil {
+			curW, curH := sess.Size()
+			if curW != sentW || curH != sentH {
+				msg, _ := json.Marshal(map[string]any{"type": "resize", "width": curW, "height": curH})
+				if err := view.Write(websocket.TextMessage, msg); err != nil {
 					return
 				}
+				sentW, sentH = curW, curH
+				if err := writeDesktopFrames(view, sess.snapshot()); err != nil {
+					return
+				}
+				continue
+			}
+			if err := writeDesktopFrames(view, sess.takeDirty()); err != nil {
+				return
 			}
 		case note := <-sess.events:
 			if sess.current(gen) == nil {
@@ -488,6 +489,19 @@ func uintParam(c *gin.Context) (uint, bool) {
 		return 0, false
 	}
 	return uint(n), true
+}
+
+func writeDesktopFrames(view *viewer, frames []Bitmap) error {
+	for _, frame := range frames {
+		raw, ok := encodeBitmap(frame)
+		if !ok {
+			continue
+		}
+		if err := view.Write(websocket.BinaryMessage, raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sameOrigin(r *http.Request) bool {
