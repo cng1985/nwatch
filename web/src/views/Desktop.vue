@@ -1,5 +1,5 @@
 <template>
-  <div class="rt-page" :class="{ full: fullscreen }">
+  <div class="rt-page" :class="{ full: fullscreen, pure }">
     <div v-if="error" class="alert-strip"><Icon name="alert" /> {{ error }}</div>
     <div v-if="!enabled" class="alert-strip"><Icon name="alert" /> 远程桌面已关闭</div>
     <div v-if="notice" class="card card-pad">{{ notice }}</div>
@@ -96,9 +96,22 @@
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5V3h3.5M13 6.5V3H9.5M3 9.5V13h3.5M13 9.5V13H9.5" /></svg>
               {{ fullscreen ? '退出全屏' : '全屏' }}
             </button>
+            <button v-if="active.status === 'connected'" type="button" class="rt-full" title="画面铺满整个屏幕。工具栏平时收起，鼠标移到屏幕顶部再显示" @click="enterPure">纯全屏</button>
           </div>
         </div>
-        <div class="rt-stage">
+        <div class="rt-stage" @mousemove="onStageMove">
+          <div v-if="pure" class="rd-dock" :class="{ open: dockOpen }" @mouseenter="showDock" @mouseleave="hideDock">
+            <div class="rd-dock-bar">
+              <span class="rd-dock-name">{{ active?.title }}</span>
+              <button v-if="canUse && enabled && active?.sessionId" type="button" @click="sendCAD(active)">Ctrl+Alt+Del</button>
+              <template v-if="canUse && active?.status === 'connected'">
+                <button v-if="active.files" type="button" @click="pickFiles(false)">上传文件</button>
+                <button v-if="active.files" type="button" @click="pickFiles(true)">上传文件夹</button>
+                <button v-if="active.clipboard" type="button" @click="openClip(active)">剪贴板</button>
+              </template>
+              <button type="button" @click="exitPure">退出纯全屏</button>
+            </div>
+          </div>
           <div v-if="active && active.status === 'connected' && (active.up || active.remote || active.note)" class="rd-bar">
             <div v-if="active.up && active.up.state === 'sending'" class="rd-bar-row">
               <span class="rd-pct">{{ upPercent(active.up) }}</span>
@@ -241,6 +254,10 @@ const hostForm = ref(null)
 const ask = ref(null)
 const sideOpen = ref(localStorage.getItem('nwatch_desktop_side') !== '0')
 const fullscreen = ref(false)
+const pure = ref(false)
+const dockOpen = ref(false)
+let dockTimer = 0
+let nativeFull = false
 const selectedId = ref(0)
 const hostFile = ref(null)
 const sizeId = ref(localStorage.getItem('nwatch_desktop_size') || '1280x720')
@@ -277,6 +294,7 @@ onMounted(() => {
   window.addEventListener('click', closeMenus)
   window.addEventListener('resize', fitCanvases)
   window.addEventListener('paste', onPaste)
+  document.addEventListener('fullscreenchange', onNativeFull)
   load()
   pingTimer = window.setInterval(ping, 20000)
 })
@@ -289,6 +307,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', closeMenus)
   window.removeEventListener('resize', fitCanvases)
   window.removeEventListener('paste', onPaste)
+  document.removeEventListener('fullscreenchange', onNativeFull)
+  window.clearTimeout(dockTimer)
+  if (pure.value) exitPure()
   window.clearInterval(pingTimer)
   for (const tab of [...tabs.value]) closeTab(tab.id)
 })
@@ -352,6 +373,52 @@ function toggleSide() {
 function toggleFull() {
   fullscreen.value = !fullscreen.value
   nextTick(fitCanvases)
+}
+// 纯全屏：画面铺满屏幕，工具栏收成顶部一条细线，鼠标移上去才展开。
+function enterPure() {
+  if (!active.value || active.value.status !== 'connected') return
+  pure.value = true
+  dockOpen.value = false
+  const root = document.documentElement
+  if (root.requestFullscreen && !document.fullscreenElement) {
+    root.requestFullscreen().then(() => { nativeFull = true }).catch(() => { nativeFull = false })
+  }
+  nextTick(() => {
+    fitCanvases()
+    focusCanvas(active.value)
+  })
+}
+function exitPure() {
+  if (!pure.value) return
+  pure.value = false
+  dockOpen.value = false
+  window.clearTimeout(dockTimer)
+  if (nativeFull && document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+  nativeFull = false
+  nextTick(() => {
+    fitCanvases()
+    focusCanvas(active.value)
+  })
+}
+function onNativeFull() {
+  // 浏览器自己退出了全屏（例如按了 Esc 以外、由浏览器处理的退出），页面也跟着退出纯全屏。
+  if (pure.value && nativeFull && !document.fullscreenElement) {
+    nativeFull = false
+    exitPure()
+  }
+}
+function showDock() {
+  window.clearTimeout(dockTimer)
+  dockOpen.value = true
+}
+function hideDock() {
+  window.clearTimeout(dockTimer)
+  dockTimer = window.setTimeout(() => { dockOpen.value = false }, 280)
+}
+function onStageMove(event) {
+  if (!pure.value || dockOpen.value) return
+  const stage = event.currentTarget.getBoundingClientRect()
+  if (event.clientY - stage.top <= 8) showDock()
 }
 function activate(id) {
   activeId.value = id
@@ -552,6 +619,7 @@ function closeTab(id) {
   if (tab.sessionId && !isDemo()) api('/api/desktop/sessions/' + tab.sessionId, { method: 'DELETE' }).catch(() => {})
   tabs.value = tabs.value.filter((row) => row.id !== id)
   if (activeId.value === id) activeId.value = tabs.value.at(-1)?.id || 0
+  if (pure.value && !tabs.value.length) exitPure()
 }
 
 function openSocket(tab, ticket) {
