@@ -152,6 +152,20 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 
 func (s *rdpScreen) Size() (int, int) { return s.width, s.height }
 
+// Refresh 请远程电脑把整屏重新发一遍。浏览器接上时画面往往已经画过，不重发的话开头几行会一直是空的。
+func (s *rdpScreen) Refresh() {
+	s.mu.Lock()
+	client := s.pdu
+	w, h := s.width, s.height
+	s.mu.Unlock()
+	if client == nil || w <= 0 || h <= 0 {
+		return
+	}
+	s.write.Lock()
+	client.Refresh(w, h)
+	s.write.Unlock()
+}
+
 func (s *rdpScreen) Done() <-chan struct{} { return s.done }
 
 func (s *rdpScreen) Err() error {
@@ -236,12 +250,30 @@ func (s *rdpScreen) finish(err error) {
 func (s *rdpScreen) OnUpdate(fn func(Bitmap)) {
 	s.mu.Lock()
 	s.on = fn
-	pending := s.wait
 	s.wait = nil
-	s.mu.Unlock()
-	for _, item := range pending {
-		fn(item)
+	var full *Bitmap
+	if s.fb != nil {
+		full = framebufferBitmap(s.fb)
 	}
+	s.mu.Unlock()
+	// 会话接上之前画面已经在更新。早期的小块会被丢掉，所以这里把已经拼好的整屏交出去。
+	if full != nil {
+		fn(*full)
+	}
+}
+
+func framebufferBitmap(fb *image.RGBA) *Bitmap {
+	b := fb.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	rgba := make([]byte, w*h*4)
+	for y := 0; y < h; y++ {
+		src := fb.PixOffset(b.Min.X, b.Min.Y+y)
+		copy(rgba[y*w*4:(y+1)*w*4], fb.Pix[src:src+w*4])
+	}
+	return &Bitmap{X: b.Min.X, Y: b.Min.Y, Width: w, Height: h, RGBA: rgba}
 }
 
 func (s *rdpScreen) emit(b Bitmap) {
@@ -249,10 +281,7 @@ func (s *rdpScreen) emit(b Bitmap) {
 	s.remember(b)
 	fn := s.on
 	if fn == nil {
-		s.wait = append(s.wait, b)
-		if len(s.wait) > 64 {
-			s.wait = s.wait[len(s.wait)-64:]
-		}
+		// 还没人接收时只靠 framebuffer 记住画面，不再丢弃开头的更新。
 		s.mu.Unlock()
 		return
 	}

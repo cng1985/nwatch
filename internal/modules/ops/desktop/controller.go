@@ -353,6 +353,16 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 		view.Close()
 	}()
 	width, height := sess.Size()
+	// 浏览器接上时，第一帧往往已经画进会话，但还没人收。先请远程电脑重画整屏，再等画面到位后发给浏览器。
+	if refresh, ok := sess.screen.(Refresher); ok {
+		refresh.Refresh()
+		// 重连时上沿常常还没重画。刚连上就再要一次整屏，远程电脑有时会忽略，稍后再要一次。
+		sess.waitPainted(600 * time.Millisecond)
+		if !sess.painted() {
+			refresh.Refresh()
+			sess.waitPainted(2 * time.Second)
+		}
+	}
 	sess.mu.Lock()
 	clipText := sess.clip != nil && sess.clipText
 	clipFiles := sess.clip != nil && sess.clipFiles

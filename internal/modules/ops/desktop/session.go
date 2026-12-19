@@ -48,6 +48,11 @@ type Screen interface {
 	Attention()
 }
 
+// Refresher 能请远程电脑把整屏重新画一遍。画面连接晚于第一帧时用得上。
+type Refresher interface {
+	Refresh()
+}
+
 // Dialer 打开一条远程桌面。
 type Dialer interface {
 	Dial(ctx context.Context, target Target) (Screen, error)
@@ -536,6 +541,40 @@ func (s *live) snapshot() []Bitmap {
 	}
 	s.dirty = nil
 	return sliceFB(s.fb)
+}
+
+// painted 表示每一行都已经画过。重连时远程电脑常常先补下半屏，上沿要等整屏重画才会到。
+func (s *live) painted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fb == nil {
+		return false
+	}
+	w := s.fb.Bounds().Dx()
+	for y := 0; y < s.fb.Bounds().Dy(); y++ {
+		rowPainted := false
+		for x := 0; x < w; x += 8 {
+			if s.fb.Pix[s.fb.PixOffset(x, y)+3] != 0 {
+				rowPainted = true
+				break
+			}
+		}
+		if !rowPainted {
+			return false
+		}
+	}
+	return true
+}
+
+// waitPainted 等到整屏都画上，最多等一会儿。等不到也继续，后面的更新还会再画。
+func (s *live) waitPainted(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if s.painted() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (s *live) takeDirty() []Bitmap {
