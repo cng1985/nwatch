@@ -584,7 +584,8 @@ textarea.text { height: auto; padding: 10px 12px; }
 .rt-term .xterm, .rt-term .xterm-viewport { background-color: #111 !important; }
 .rt-empty { grid-column: 2; grid-row: 1 / -1; display: grid; place-items: center; color: #8b98a3; padding: 24px; text-align: center; }
 .rt-proc { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
-.rt-page.full { position: fixed; inset: 0; z-index: 40; height: 100vh; min-height: 0; background: var(--bg); padding: 12px; }
+.rt-page.full,
+.main.bare .rt-page.full { position: fixed; inset: 0; z-index: 40; height: 100vh; min-height: 0; background: var(--bg); padding: 12px; }
 .rt-page.full .rt-side-head,
 .rt-page.full .rt-search,
 .rt-page.full .rt-hosts,

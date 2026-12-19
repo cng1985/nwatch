@@ -293,6 +293,7 @@ onMounted(() => {
   window.addEventListener('blur', releaseHeld)
   window.addEventListener('click', closeMenus)
   window.addEventListener('resize', fitCanvases)
+  window.visualViewport?.addEventListener('resize', fitCanvases)
   window.addEventListener('paste', onPaste)
   document.addEventListener('fullscreenchange', onNativeFull)
   load()
@@ -306,6 +307,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', releaseHeld)
   window.removeEventListener('click', closeMenus)
   window.removeEventListener('resize', fitCanvases)
+  window.visualViewport?.removeEventListener('resize', fitCanvases)
   window.removeEventListener('paste', onPaste)
   document.removeEventListener('fullscreenchange', onNativeFull)
   window.clearTimeout(dockTimer)
@@ -386,6 +388,7 @@ function enterPure() {
   nextTick(() => {
     fitCanvases()
     focusCanvas(active.value)
+    requestAnimationFrame(fitCanvases)
   })
 }
 function exitPure() {
@@ -398,10 +401,13 @@ function exitPure() {
   nextTick(() => {
     fitCanvases()
     focusCanvas(active.value)
+    requestAnimationFrame(fitCanvases)
   })
 }
 function onNativeFull() {
-  // 浏览器自己退出了全屏（例如按了 Esc 以外、由浏览器处理的退出），页面也跟着退出纯全屏。
+  // 进入或离开浏览器全屏后，可视区域变了，画面要重新按新尺寸缩放。
+  nextTick(fitCanvases)
+  // 浏览器自己退出了全屏，页面也跟着退出纯全屏。
   if (pure.value && nativeFull && !document.fullscreenElement) {
     nativeFull = false
     exitPure()
