@@ -116,8 +116,11 @@ remote:
   max_sessions: 8
 
 # 管理台里的 Windows 远程桌面。密码用登录密钥加密后保存。
+# clipboard 是和远程电脑互相复制粘贴文字；file_transfer 是上传文件、文件夹和下载文件。
 desktop:
   enabled: true
   idle_timeout: 15m
   max_lifetime: 4h
   max_sessions: 8
+  clipboard: true
+  file_transfer: true

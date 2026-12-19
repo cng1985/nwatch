@@ -100,6 +100,37 @@ func TestEnvOverridesYAML(t *testing.T) {
 	}
 }
 
+func TestDesktopClipboardSwitches(t *testing.T) {
+	def := Default()
+	if !def.Desktop.Clipboard || !def.Desktop.FileTransfer {
+		t.Fatalf("clipboard and file transfer should be on by default: %+v", def.Desktop)
+	}
+	dir := t.TempDir()
+	// 旧配置文件里没有这两项时保持打开；写了 false 才关。
+	writeConfig(t, dir, "application.yaml", "desktop:\n  enabled: true\n  clipboard: false\n")
+	t.Setenv("APP_DESKTOP_FILE_TRANSFER", "false")
+	paths, err := ResolvePaths(Paths{BaseDir: dir, ConfigDir: dir, DataDir: dir, Profile: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Desktop.Clipboard || cfg.Desktop.FileTransfer || !cfg.Desktop.Enabled {
+		t.Fatalf("desktop switches %+v", cfg.Desktop)
+	}
+	t.Setenv("APP_DESKTOP_CLIPBOARD", "true")
+	t.Setenv("APP_DESKTOP_FILE_TRANSFER", "true")
+	cfg, err = Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Desktop.Clipboard || !cfg.Desktop.FileTransfer {
+		t.Fatalf("env should turn both back on: %+v", cfg.Desktop)
+	}
+}
+
 func TestLegacyEnvAlias(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, dir, "application.yaml", "security:\n  username: admin\n")

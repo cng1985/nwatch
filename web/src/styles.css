@@ -561,6 +561,24 @@ textarea.text { height: auto; padding: 10px 12px; }
 .rd-view { position: relative; flex: 1; min-height: 0; margin: 12px; border-radius: 12px; overflow: hidden; background: #111; }
 .rd-view canvas { display: block; background: #000; outline: none; }
 .rd-mask { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #d5dee6; background: rgba(0, 0, 0, .45); }
+.rd-drop { background: rgba(8, 60, 44, .72); color: #eafff5; font-weight: 650; pointer-events: none; }
+.rd-bar { flex: none; margin: 12px 12px 0; border: 1px solid #cfeedd; border-radius: 10px; background: #f3fbf7; color: #0f5c40; font-size: 13px; overflow: hidden; }
+.rd-bar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 36px; padding: 6px 12px; }
+.rd-bar-row + .rd-bar-row { border-top: 1px solid #dcf2e6; }
+.rd-bar-row.bad { background: #fff5f5; color: #b42318; }
+.rd-bar-row i { height: 4px; width: 140px; background: #d7f3e6; border-radius: 99px; overflow: hidden; flex: none; }
+.rd-bar-row i b { display: block; height: 100%; background: var(--green); }
+.rd-pct { font-variant-numeric: tabular-nums; font-weight: 700; }
+.rd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; color: #3d6b56; }
+.rd-chip, .rd-go, .rd-link { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 650; }
+.rd-chip { border: 1px solid #cfeedd; background: #fff; color: #0f5c40; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-chip:hover { border-color: #12b981; }
+.rd-go { border: 0; background: #12b981; color: #fff; }
+.rd-go:hover { background: #0ea371; }
+.rd-link { border: 1px solid #cfeedd; background: #fff; color: #0f5c40; }
+.rd-x { margin-left: auto; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: 15px; line-height: 1; padding: 0; opacity: .7; }
+.rd-x:hover { background: rgba(16, 36, 48, .08); opacity: 1; }
+.rd-clip-text { min-height: 180px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; resize: vertical; }
 .rd-size-line { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; color: #60707b; }
 .rd-size { height: 28px; border: 1px solid #d7e3ea; border-radius: 7px; background: #fff; color: #314049; font-size: 12px; padding: 0 8px; }
 .rt-term .xterm, .rt-term .xterm-viewport { background-color: #111 !important; }

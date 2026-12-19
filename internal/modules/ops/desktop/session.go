@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"image"
 	"io"
 	"log/slog"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -27,6 +29,9 @@ type Target struct {
 	Password string
 	Width    int
 	Height   int
+	// ClipText 和 ClipFiles 决定要不要接上剪贴板里的文字和文件。
+	ClipText  bool
+	ClipFiles bool
 }
 
 // Screen 是一条已经登录的远程桌面。
@@ -55,11 +60,20 @@ type Options struct {
 	MaxLifetime time.Duration
 	MaxSessions int
 	TicketTTL   time.Duration
+	// Clipboard 打开文字剪贴板，FileTransfer 打开文件上传和下载。
+	Clipboard    bool
+	FileTransfer bool
+	// TransferDir 是上传文件的暂存目录。MaxUpload 是单个文件的上限，单位字节。
+	TransferDir string
+	MaxUpload   int64
 }
 
 type issued struct {
 	sessionID string
 	exp       time.Time
+	download  bool
+	index     int
+	user      string
 }
 
 type viewer struct {
@@ -102,6 +116,17 @@ type live struct {
 	closed  bool
 	viewGen int
 	view    *viewer
+
+	clip      Clipboard
+	clipText  bool
+	clipFiles bool
+	events    chan []byte
+	filesMsg  []byte
+	uploads   map[string]*upload
+	dir       string
+	// staged 是这条会话暂存的上传文件总量，stageLimit 是它的上限。
+	staged     int64
+	stageLimit int64
 }
 
 // Hub 管理已经打开的远程桌面。
@@ -137,6 +162,10 @@ func NewHubWithDialer(opts Options, repo *Repository, secret []byte, dialer Dial
 	}
 	if dialer == nil {
 		dialer = rdpDialer{}
+	}
+	if opts.TransferDir != "" {
+		// 上一次运行留下的暂存文件已经没有会话在用。
+		_ = os.RemoveAll(opts.TransferDir)
 	}
 	h := &Hub{
 		opts:     opts,
@@ -250,11 +279,13 @@ func (h *Hub) Open(ctx context.Context, host Host, owner, password string, width
 		return "", "", err
 	}
 	screen, err := h.dialer.Dial(ctx, Target{
-		Address:  joinHost(host.Address, host.Port),
-		Username: loginUser(host.Domain, host.Username),
-		Password: password,
-		Width:    width,
-		Height:   height,
+		Address:   joinHost(host.Address, host.Port),
+		Username:  loginUser(host.Domain, host.Username),
+		Password:  password,
+		Width:     width,
+		Height:    height,
+		ClipText:  h.opts.Clipboard,
+		ClipFiles: h.opts.FileTransfer,
 	})
 	if err != nil {
 		h.cancel(id)
@@ -276,6 +307,15 @@ func (h *Hub) Open(ctx context.Context, host Host, owner, password string, width
 		wake:    make(chan struct{}, 1),
 		created: now,
 		touch:   now,
+		events:  make(chan []byte, 16),
+	}
+	if holder, ok := screen.(interface{ Clipboard() Clipboard }); ok && (h.opts.Clipboard || h.opts.FileTransfer) {
+		if clip := holder.Clipboard(); clip != nil {
+			item.clip = clip
+			item.clipText = h.opts.Clipboard
+			item.clipFiles = h.opts.FileTransfer
+			clip.OnEvent(item.onClip)
+		}
 	}
 	screen.OnUpdate(item.paint)
 	h.mu.Lock()
@@ -370,10 +410,48 @@ func (h *Hub) issueLocked(sessionID string) string {
 	return token
 }
 
+// IssueDownload 给一次文件下载发票据。浏览器直接打开下载地址，带不上登录令牌。
+func (h *Hub) IssueDownload(id string, index int, user string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sessions[id] == nil {
+		return "", ErrNotFound
+	}
+	token := h.issueLocked(id)
+	item := h.tickets[token]
+	item.download = true
+	item.index = index
+	item.user = user
+	h.tickets[token] = item
+	return token, nil
+}
+
+// RedeemDownload 兑换下载票据，返回会话、要下载的那一项和申请票据的用户。
+func (h *Hub) RedeemDownload(token string) (string, int, string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item, ok := h.tickets[token]
+	if !ok || !item.download || time.Now().After(item.exp) {
+		if ok && !item.download {
+			return "", 0, "", ErrNotFound
+		}
+		delete(h.tickets, token)
+		return "", 0, "", ErrNotFound
+	}
+	delete(h.tickets, token)
+	if h.sessions[item.sessionID] == nil {
+		return "", 0, "", ErrNotFound
+	}
+	return item.sessionID, item.index, item.user, nil
+}
+
 func (h *Hub) Redeem(token string) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	item, ok := h.tickets[token]
+	if ok && item.download {
+		return "", ErrNotFound
+	}
 	if !ok || time.Now().After(item.exp) {
 		delete(h.tickets, token)
 		return "", ErrNotFound
@@ -401,12 +479,16 @@ func (s *live) close() {
 	view := s.view
 	s.view = nil
 	screen := s.screen
+	dir := s.dir
 	s.mu.Unlock()
 	if view != nil {
 		view.Close()
 	}
 	if screen != nil {
 		screen.Close()
+	}
+	if dir != "" {
+		_ = os.RemoveAll(dir)
 	}
 }
 
@@ -586,6 +668,7 @@ type clientMsg struct {
 	Delta    int    `json:"delta"`
 	Code     int    `json:"code"`
 	Extended bool   `json:"extended"`
+	Text     string `json:"text"`
 }
 
 func (s *live) handle(msg clientMsg) {
@@ -597,7 +680,20 @@ func (s *live) handle(msg clientMsg) {
 	screen := s.screen
 	s.touch = time.Now()
 	w, h := s.width, s.height
+	clip := s.clip
+	text := s.clipText
 	s.mu.Unlock()
+	if msg.Type == "clip" {
+		// 等远程确认后再返回，紧跟着的粘贴按键才能拿到这段文字。
+		if clip == nil || !text {
+			return
+		}
+		if err := clip.SetText(msg.Text); err != nil {
+			note, _ := json.Marshal(map[string]any{"type": "notice", "message": err.Error()})
+			s.queue(note)
+		}
+		return
+	}
 	x := clampCoord(msg.X, w)
 	y := clampCoord(msg.Y, h)
 	switch msg.Type {

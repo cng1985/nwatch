@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"encoding/json"
+	stderrors "errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -48,7 +50,145 @@ func (ctl *Controller) RegisterRoutes(public *gin.RouterGroup, authed *gin.Route
 	authed.POST("/desktop/sessions", use, ctl.connect)
 	authed.DELETE("/desktop/sessions/:id", use, ctl.disconnect)
 	authed.POST("/desktop/sessions/:id/ticket", use, ctl.ticket)
+	authed.POST("/desktop/sessions/:id/uploads", use, ctl.beginUpload)
+	authed.PUT("/desktop/sessions/:id/uploads/:batch", use, ctl.writeUpload)
+	authed.POST("/desktop/sessions/:id/uploads/:batch/commit", use, ctl.commitUpload)
+	authed.DELETE("/desktop/sessions/:id/uploads/:batch", use, ctl.cancelUpload)
+	authed.POST("/desktop/sessions/:id/download", use, ctl.downloadTicket)
+	public.GET("/desktop/download", ctl.download)
 	public.GET("/desktop/ws", ctl.ws)
+}
+
+func (ctl *Controller) beginUpload(c *gin.Context) {
+	result, err := ctl.resource.BeginUpload(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+// writeUpload 收一段文件内容。请求体就是这一段，路径和位置放在地址里。
+func (ctl *Controller) writeUpload(c *gin.Context) {
+	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if err != nil || offset < 0 {
+		response.HandleError(c, errors.BadRequest("上传位置不正确"))
+		return
+	}
+	dir := c.Query("dir") == "1"
+	result, err := ctl.resource.WriteUpload(c.Request.Context(), c.Param("id"), c.Param("batch"), c.Query("path"), offset, dir, c.Request.Body)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if stderrors.As(err, &tooBig) {
+			err = errors.TooLarge("一段内容不能超过 16MB")
+		}
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) commitUpload(c *gin.Context) {
+	result, err := ctl.resource.CommitUpload(c.Request.Context(), c.Param("id"), c.Param("batch"), usernameOf(c))
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) cancelUpload(c *gin.Context) {
+	result, err := ctl.resource.CancelUpload(c.Request.Context(), c.Param("id"), c.Param("batch"))
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+func (ctl *Controller) downloadTicket(c *gin.Context) {
+	input := struct {
+		Index *int `json:"index"`
+	}{}
+	_ = c.ShouldBindJSON(&input)
+	index := -1
+	if input.Index != nil {
+		index = *input.Index
+	}
+	result, err := ctl.resource.DownloadTicket(c.Request.Context(), c.Param("id"), usernameOf(c), index)
+	if err != nil {
+		response.HandleError(c, err)
+		return
+	}
+	response.SuccessResponse(c, result)
+}
+
+// download 把远程电脑复制的文件发给浏览器。浏览器直接打开这个地址保存文件，
+// 所以用一次性票据，出错时返回真实的状态码，浏览器才会把这次下载标成失败。
+func (ctl *Controller) download(c *gin.Context) {
+	if !ctl.hub.Enabled() {
+		c.String(http.StatusForbidden, ErrDisabled.Error())
+		return
+	}
+	sessionID, index, user, err := ctl.hub.RedeemDownload(strings.TrimSpace(c.Query("ticket")))
+	if err != nil {
+		c.String(http.StatusUnauthorized, "票据无效或已过期")
+		return
+	}
+	item, err := ctl.hub.OpenDownload(sessionID, index)
+	if err != nil {
+		c.String(http.StatusConflict, err.Error())
+		return
+	}
+	defer item.Close()
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Disposition", attachment(item.Name))
+	if item.Single {
+		c.Header("Content-Type", "application/octet-stream")
+		c.Header("Content-Length", strconv.FormatInt(item.Size, 10))
+	} else {
+		c.Header("Content-Type", "application/zip")
+	}
+	c.Status(http.StatusOK)
+	out := &countWriter{w: c.Writer}
+	if err := item.WriteTo(c.Request.Context(), out); err != nil {
+		slog.Warn("远程桌面下载文件失败", "user", user, "session", sessionID, "name", item.Name, "bytes", out.n, "err", err.Error())
+		// 内容已经发出去一部分，只能断开连接，让浏览器知道文件不完整。
+		if conn, _, hijackErr := c.Writer.Hijack(); hijackErr == nil {
+			_ = conn.Close()
+		}
+		return
+	}
+	slog.Info("远程桌面下载文件", "user", user, "session", sessionID, "name", item.Name, "count", item.Count(), "bytes", out.n)
+}
+
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// attachment 给出下载用的文件名。旧浏览器看 ASCII 名，新浏览器看 UTF-8 名。
+func attachment(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "download"
+	}
+	var plain strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' || r == '/' {
+			plain.WriteByte('_')
+			continue
+		}
+		plain.WriteRune(r)
+	}
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, plain.String(), url.PathEscape(name))
 }
 
 func (ctl *Controller) info(c *gin.Context) {
@@ -213,9 +353,19 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 		view.Close()
 	}()
 	width, height := sess.Size()
-	ready, _ := json.Marshal(map[string]any{"type": "ready", "width": width, "height": height})
+	sess.mu.Lock()
+	clipText := sess.clip != nil && sess.clipText
+	clipFiles := sess.clip != nil && sess.clipFiles
+	filesMsg := sess.filesMsg
+	sess.mu.Unlock()
+	ready, _ := json.Marshal(map[string]any{"type": "ready", "width": width, "height": height, "clipboard": clipText, "files": clipFiles})
 	if err := view.Write(websocket.TextMessage, ready); err != nil {
 		return
+	}
+	if filesMsg != nil {
+		if err := view.Write(websocket.TextMessage, filesMsg); err != nil {
+			return
+		}
 	}
 	for _, frame := range sess.snapshot() {
 		raw, ok := encodeBitmap(frame)
@@ -251,6 +401,13 @@ func serveDesktop(conn *websocket.Conn, sess *live) {
 				if err := view.Write(websocket.BinaryMessage, raw); err != nil {
 					return
 				}
+			}
+		case note := <-sess.events:
+			if sess.current(gen) == nil {
+				return
+			}
+			if err := view.Write(websocket.TextMessage, note); err != nil {
+				return
 			}
 		case <-sess.screen.Done():
 			msg, _ := json.Marshal(map[string]any{"type": "close", "message": "远程桌面已断开"})
@@ -291,7 +448,8 @@ func waitForQuiet(sess *live, readDone <-chan struct{}) bool {
 }
 
 func readDesktop(conn *websocket.Conn, sess *live) {
-	conn.SetReadLimit(1 << 16)
+	// 剪贴板里的文字最多 1MB，转成 JSON 后会更长一些。
+	conn.SetReadLimit(4 << 20)
 	for {
 		_, data, err := conn.ReadMessage()
 		if err != nil {

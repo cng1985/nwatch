@@ -195,11 +195,14 @@ type RemoteConfig struct {
 }
 
 // DesktopConfig 控制管理台里的 Windows 远程桌面。密码用登录密钥加密后保存。
+// Clipboard 是文字剪贴板，FileTransfer 是通过剪贴板上传和下载文件。
 type DesktopConfig struct {
-	Enabled     bool          `yaml:"enabled"`
-	IdleTimeout time.Duration `yaml:"idle_timeout"`
-	MaxLifetime time.Duration `yaml:"max_lifetime"`
-	MaxSessions int           `yaml:"max_sessions"`
+	Enabled      bool          `yaml:"enabled"`
+	IdleTimeout  time.Duration `yaml:"idle_timeout"`
+	MaxLifetime  time.Duration `yaml:"max_lifetime"`
+	MaxSessions  int           `yaml:"max_sessions"`
+	Clipboard    bool          `yaml:"clipboard"`
+	FileTransfer bool          `yaml:"file_transfer"`
 }
 
 // ShellConfig 控制管理台里的交互式终端。
@@ -269,10 +272,12 @@ func Default() *Config {
 			MaxSessions: 8,
 		},
 		Desktop: DesktopConfig{
-			Enabled:     true,
-			IdleTimeout: 15 * time.Minute,
-			MaxLifetime: 4 * time.Hour,
-			MaxSessions: 8,
+			Enabled:      true,
+			IdleTimeout:  15 * time.Minute,
+			MaxLifetime:  4 * time.Hour,
+			MaxSessions:  8,
+			Clipboard:    true,
+			FileTransfer: true,
 		},
 	}
 }
