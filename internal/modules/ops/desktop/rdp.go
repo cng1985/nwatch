@@ -150,7 +150,57 @@ func (rdpDialer) Dial(ctx context.Context, target Target) (Screen, error) {
 	}
 }
 
-func (s *rdpScreen) Size() (int, int) { return s.width, s.height }
+func (s *rdpScreen) Size() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.width, s.height
+}
+
+// grow 在远程画面超出当前尺寸时扩大帧缓冲。服务器有时不按请求的分辨率画，底下的任务栏会落在外面。
+func (s *rdpScreen) grow(b Bitmap) {
+	if b.X < 0 || b.Y < 0 || b.Width <= 0 || b.Height <= 0 {
+		return
+	}
+	needW := b.X + b.Width
+	needH := b.Y + b.Height
+	if needW <= s.width && needH <= s.height {
+		return
+	}
+	if needW > 4096 || needH > 4096 {
+		return
+	}
+	if needW < s.width {
+		needW = s.width
+	}
+	if needH < s.height {
+		needH = s.height
+	}
+	next := image.NewRGBA(image.Rect(0, 0, needW, needH))
+	if s.fb != nil {
+		copyRGBA(next, s.fb)
+	}
+	s.fb = next
+	s.width = needW
+	s.height = needH
+}
+
+func copyRGBA(dst, src *image.RGBA) {
+	sb := src.Bounds()
+	db := dst.Bounds()
+	w := sb.Dx()
+	if db.Dx() < w {
+		w = db.Dx()
+	}
+	h := sb.Dy()
+	if db.Dy() < h {
+		h = db.Dy()
+	}
+	for y := 0; y < h; y++ {
+		si := src.PixOffset(sb.Min.X, sb.Min.Y+y)
+		di := dst.PixOffset(db.Min.X, db.Min.Y+y)
+		copy(dst.Pix[di:di+w*4], src.Pix[si:si+w*4])
+	}
+}
 
 // Refresh 请远程电脑把整屏重新发一遍。浏览器接上时画面往往已经画过，不重发的话开头几行会一直是空的。
 func (s *rdpScreen) Refresh() {
@@ -290,6 +340,7 @@ func (s *rdpScreen) emit(b Bitmap) {
 }
 
 func (s *rdpScreen) remember(b Bitmap) {
+	s.grow(b)
 	if s.fb == nil && s.width > 0 && s.height > 0 {
 		s.fb = image.NewRGBA(image.Rect(0, 0, s.width, s.height))
 	}

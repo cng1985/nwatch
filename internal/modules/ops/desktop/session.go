@@ -474,6 +474,33 @@ func (s *live) Size() (int, int) {
 	return s.width, s.height
 }
 
+// growLocked 接住超出当前画面的更新。调用方已经拿着锁。
+func (s *live) growLocked(b Bitmap) {
+	if s.fb == nil || b.X < 0 || b.Y < 0 || b.Width <= 0 || b.Height <= 0 {
+		return
+	}
+	needW := b.X + b.Width
+	needH := b.Y + b.Height
+	if needW <= s.width && needH <= s.height {
+		return
+	}
+	if needW > 4096 || needH > 4096 {
+		return
+	}
+	if needW < s.width {
+		needW = s.width
+	}
+	if needH < s.height {
+		needH = s.height
+	}
+	next := image.NewRGBA(image.Rect(0, 0, needW, needH))
+	copyRGBA(next, s.fb)
+	s.fb = next
+	s.width = needW
+	s.height = needH
+	s.dirty = []image.Rectangle{next.Bounds()}
+}
+
 func (s *live) close() {
 	s.mu.Lock()
 	if s.closed {
@@ -507,6 +534,7 @@ func (s *live) paint(b Bitmap) {
 		return
 	}
 	s.touch = time.Now()
+	s.growLocked(b)
 	rect := image.Rect(b.X, b.Y, b.X+b.Width, b.Y+b.Height).Intersect(s.fb.Bounds())
 	if rect.Empty() {
 		return

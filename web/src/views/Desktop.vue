@@ -668,6 +668,16 @@ function onMessage(id, event) {
         ? { seq: msg.seq, count: msg.count, size: msg.size || 0, items: msg.items, more: !!msg.more }
         : null
     }
+    if (msg.type === 'resize' && msg.width > 0 && msg.height > 0) {
+      tab.width = msg.width
+      tab.height = msg.height
+      const canvas = document.getElementById('desktop-' + tab.id)
+      if (canvas) {
+        canvas.width = tab.width
+        canvas.height = tab.height
+      }
+      nextTick(() => fitCanvas(tab))
+    }
     if (msg.type === 'notice') tab.note = String(msg.message || '')
     if (msg.type === 'close') {
       tab.closing = true
@@ -719,14 +729,24 @@ function fitCanvas(tab) {
   if (!canvas || !tab?.width || !tab?.height) return
   const view = canvas.parentElement
   if (!view) return
-  const scale = Math.min(view.clientWidth / tab.width, view.clientHeight / tab.height)
+  // 只按当前看得见的区域缩放。画面容器如果伸到窗口外面，任务栏和标题栏会被裁掉。
+  const rect = view.getBoundingClientRect()
+  const visibleTop = Math.max(rect.top, 0)
+  const visibleBottom = Math.min(rect.bottom, window.innerHeight)
+  const visibleLeft = Math.max(rect.left, 0)
+  const visibleRight = Math.min(rect.right, window.innerWidth)
+  const availW = Math.max(1, Math.floor(visibleRight - visibleLeft))
+  const availH = Math.max(1, Math.floor(visibleBottom - visibleTop))
+  const scale = Math.min(availW / tab.width, availH / tab.height)
   if (!Number.isFinite(scale) || scale <= 0) return
-  const w = Math.max(1, Math.round(tab.width * scale))
-  const h = Math.max(1, Math.round(tab.height * scale))
+  const w = Math.max(1, Math.min(availW, Math.round(tab.width * scale)))
+  const h = Math.max(1, Math.min(availH, Math.round(tab.height * scale)))
   canvas.style.width = w + 'px'
   canvas.style.height = h + 'px'
-  canvas.style.marginLeft = Math.max(0, Math.floor((view.clientWidth - w) / 2)) + 'px'
-  canvas.style.marginTop = Math.max(0, Math.floor((view.clientHeight - h) / 2)) + 'px'
+  canvas.style.marginLeft = Math.max(0, Math.floor(visibleLeft - rect.left + (availW - w) / 2)) + 'px'
+  canvas.style.marginTop = Math.max(0, Math.floor(visibleTop - rect.top + (availH - h) / 2)) + 'px'
+  view.scrollTop = 0
+  view.scrollLeft = 0
   if (!canvas.dataset.fitted && typeof ResizeObserver !== 'undefined') {
     canvas.dataset.fitted = '1'
     const obs = new ResizeObserver(() => fitCanvas(tabById(canvas.dataset.tab)))
