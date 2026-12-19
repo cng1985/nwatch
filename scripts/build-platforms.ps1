@@ -1,4 +1,4 @@
-# build-platforms.ps1：前端依赖安装/构建、Go 分平台编译、版本信息、发布打包。
+﻿# build-platforms.ps1：前端依赖安装/构建、Go 分平台编译、版本信息、发布打包。
 # 从脚本自身位置定位根目录，不依赖调用者工作目录；任何阶段失败返回非零。
 param(
     [string[]]$Targets = @("windows/amd64", "linux/amd64", "linux/arm64"),
